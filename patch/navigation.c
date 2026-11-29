@@ -9843,6 +9843,7 @@ static int name_order(menu_t *m) {
         int back[2], seen[2], changes[2];
         if (m->kind == 1) ll.slot = sl;
         descents(m, back, seen, changes); /* one read of the rows for both readings */
+        if (!seen[0]) break; /* no row has a first text, so none a second: nothing to read */
         for (int a = 1; a >= 0; --a)
             if (seen[a] >= 2 && changes[a] &&
                 (best < 0 || back[a] < best || (back[a] == best && changes[a] > most)))
