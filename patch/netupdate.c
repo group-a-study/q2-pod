@@ -787,6 +787,8 @@ void netupdate_poll(void) {
 #define SH_CUSTOM SH_DIR "/custom-sources.list" /* the user's own, never fetched or copied */
 /* the build's own (tools/build.py --extra-app, EXTRA_SOURCES; fork-only), in the rootfs */
 #define SH_EXTRA PEQ_ROOT "/etc/q2-extra-sources.list"
+/* the lines older test builds' Add an App wrote from a phone (fork-only): read as SH_CUSTOM's */
+#define SH_MINE SH_DIR "/my-sources.list"
 /* there when the build lists no games (tools/build.py --no-store-games; fork-only) */
 #define SH_NO_GAMES PEQ_ROOT "/etc/q2-store-no-games"
 #define SH_STALE_MS (10 * 60 * 1000ull)
@@ -882,8 +884,15 @@ static int latest(shelf_app *a, void **keep) {
  * ahead of the list's, so an id both name is the build's: this fork's apps over another's copy.
  * The count; *own, the list's, the build's among them. */
 static int custom_sources(const char *list, shelf_app *out, int *own) {
-    unsigned m = 0, e = 0, size;
-    char *mine = read_all(SH_CUSTOM, 1u << 16, &m), *both = 0, *extra = 0, *ours = 0;
+    unsigned m = 0, e = 0, p = 0, size;
+    char *mine = read_all(SH_CUSTOM, 1u << 16, &m), *both = 0, *extra = 0, *ours = 0,
+         *phone = read_all(SH_MINE, 1u << 16, &p);
+    if (phone && (both = calloc(1, m + p + 2))) { /* the phone's after the card's own */
+        snprintf(both, m + p + 2, "%s\n%s", mine ? mine : "", phone);
+        free(mine);
+        mine = both, m += p + 1, both = 0;
+    }
+    free(phone);
     if (list && (extra = read_all(SH_EXTRA, 1u << 12, &e)) &&
         (ours = calloc(1, size = e + strlen(list) + 2)))
         snprintf(ours, size, "%s\n%s", extra, list), list = ours;

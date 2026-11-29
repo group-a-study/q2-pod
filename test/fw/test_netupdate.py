@@ -3472,6 +3472,17 @@ def test_the_builds_own_apps_come_first_and_win_an_id_the_list_has_too(fw):
     assert fw.fn('netupdate__custom_sources', C.c_int, C.c_char_p, C.c_void_p, C.POINTER(C.c_int))(None, out, C.byref(own)) == 0  # no list: none
 
 
+def test_add_an_apps_lines_from_older_builds_follow_the_cards_own(fw):
+    """fork-only: .q2/my-sources.list, which older test builds' Add an App wrote, is read after custom-sources.list."""
+    Disk(fw, {CUSTOM: b'you/q2-mine Mine\n', b'/mnt/mmc/.q2/my-sources.list': b'phone/q2-added Added\n'})
+    out, own = (App * SH_MAX)(), C.c_int()
+    n = fw.fn('netupdate__custom_sources', C.c_int, C.c_char_p, C.c_void_p, C.POINTER(C.c_int))(LISTED, out, C.byref(own))
+    assert [a.repo for a in out[:n]] == [b'me/q2-foo', b'me/q2-bar', b'you/q2-mine', b'phone/q2-added']
+    Disk(fw, {b'/mnt/mmc/.q2/my-sources.list': b'phone/q2-added Added\n'})  # without the card's own
+    n = fw.fn('netupdate__custom_sources', C.c_int, C.c_char_p, C.c_void_p, C.POINTER(C.c_int))(LISTED, out, C.byref(own))
+    assert [a.repo for a in out[:n]] == [b'me/q2-foo', b'me/q2-bar', b'phone/q2-added']
+
+
 NO_GAMES = b'/etc/q2-store-no-games'
 
 
