@@ -386,8 +386,11 @@ def test_a_side_cover_s_pose_by_its_distance(fw):
     p = pose(g, 2 * ONE)
     assert (p.xc, p.zc, p.bright) == (16 * (128 + 35), 16 * 77, 128)
     assert pose(g, 3 * ONE).bright == 128  # the third out stays (CF_THIRD)
-    # and every one past it, drawn whole for as long as any of it shows (a thumb theme's wide ring)
-    assert pose(g, 13 * ONE // 4).bright == pose(g, 7 * ONE // 2).bright == pose(g, 15 * ONE // 2).bright == 128
+    # and every one past it, drawn whole for as long as any of it shows (a thumb theme's wide ring; fork-only: the
+    # themes' thumb is off, so the ring is the tick's and past it they fade)
+    thumb = re.search(r'thumb="(\d)"', (pathlib.Path(__file__).resolve().parents[2]/'assets/themes/minimal/theme.xml').read_text())[1]
+    if thumb == '1':
+        assert pose(g, 13 * ONE // 4).bright == pose(g, 7 * ONE // 2).bright == pose(g, 15 * ONE // 2).bright == 128
 
 
 def test_a_cover_s_pose_is_continuous_and_keeps_turning_in_step(fw):
