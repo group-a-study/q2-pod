@@ -22,7 +22,7 @@ _n = int(TAG.replace(b'.', b'')) + 1
 NEWER = b'%d.%d.%d' % (_n // 100, _n // 10 % 10, _n % 10)
 OLDER = b'0.9.9'
 
-SH_MAX = 48
+SH_MAX = 64  # fork-only: upstream's 48
 SH_CAP = 1 << 30
 SH_OK, SH_NET, SH_SPACE, SH_CARD, SH_MISSING, SH_BAD, SH_CANCELLED, SH_BUSY = range(8)
 NU_IDLE, NU_RUNNING, NU_DONE, NU_LATEST, NU_NET, NU_MISSING, NU_CARD, NU_CANCELLED, NU_BUSY, NU_SPACE, NU_BAD = range(11)
@@ -3453,6 +3453,48 @@ def test_a_list_of_33_keeps_them_all_and_the_cards_own_lines_after(fw):
     listed = b''.join(b'me/q2-a%02d\n' % i for i in range(33))
     n = fw.fn('netupdate__custom_sources', C.c_int, C.c_char_p, C.c_void_p, C.POINTER(C.c_int))(listed, out, C.byref(own))
     assert own.value == 33 and [a.id for a in out[32:n]] == [b'a32', b'mine', b'play'] and out[34].game == b'\x01'
+
+
+EXTRA = b'/etc/q2-extra-sources.list'
+
+
+def test_the_builds_own_apps_come_first_and_win_an_id_the_list_has_too(fw):
+    """fork-only: build.py --extra-app's lines (EXTRA_SOURCES) ahead of the list's, so where both name an id (the
+    list's other/q2-foo, the build's me/q2-foo) the build's repo is the app; the card's own lines still follow."""
+    Disk(fw, {EXTRA: b'me/q2-foo Foo\nme/q2-new New\n', CUSTOM: b'you/q2-mine Mine\n'})
+    out, own = (App * SH_MAX)(), C.c_int()
+    n = fw.fn('netupdate__custom_sources', C.c_int, C.c_char_p, C.c_void_p, C.POINTER(C.c_int))(
+        b'other/q2-foo Theirs\nother/q2-bar Bar\n[Games]\nother/q2-game Game\n', out, C.byref(own))
+    assert [(a.repo, a.name, a.game) for a in out[:n]] == [(b'me/q2-foo', b'Foo', b'\x00'), (b'me/q2-new', b'New', b'\x00'),
+                                                          (b'other/q2-bar', b'Bar', b'\x00'), (b'other/q2-game', b'Game', b'\x01'),
+                                                          (b'you/q2-mine', b'Mine', b'\x00')]
+    assert own.value == 4
+    assert fw.fn('netupdate__custom_sources', C.c_int, C.c_char_p, C.c_void_p, C.POINTER(C.c_int))(None, out, C.byref(own)) == 0  # no list: none
+
+
+NO_GAMES = b'/etc/q2-store-no-games'
+
+
+def test_a_build_with_no_store_games_lists_none_and_has_no_tabs(fw):
+    """fork-only: build.py --no-store-games. No game is listed, the list's or the card's; the card's copy of the list
+    keeps none, and the page has no tabs, Previous and Next opening no Games tab."""
+    card = Disk(fw, {NO_GAMES: b'', CUSTOM: b'you/q2-mine Mine\n[Games]\nyou/q2-play Play\n'})
+    out, own = (App * SH_MAX)(), C.c_int()
+    n = fw.fn('netupdate__custom_sources', C.c_int, C.c_char_p, C.c_void_p, C.POINTER(C.c_int))(LISTED, out, C.byref(own))
+    assert [a.repo for a in out[:n]] == [b'me/q2-foo', b'you/q2-mine'] and own.value == 1
+    store_net(fw, {}, listed=LISTED)
+    tabs = []
+    fw.mock('widget_factory_create_widget', lambda *_: tabs.append(1) or 88)
+    s = Store(fw, card)
+    assert s.run() == 0 and card.files[SOURCES] == b'me/q2-foo Foo\n'
+    assert [s.sh.next[k].repo for k in range(s.sh.n)] == [b'me/q2-foo', b'you/q2-mine'] and s.sh.strip is None
+    assert fw.fn('store_tabs_key', C.c_int, C.c_void_p, C.c_uint)(77, O['KEY_FWD_BTN']) == 0 and s.sh.tab == 0
+    # An installed game stays, dropped: its row only removes it, and the tabs are back to reach it.
+    card.files[b'/mnt/mmc/.q2/apps/play.tag'] = b'\nq2-v1.0'
+    n = fw.fn('netupdate__custom_sources', C.c_int, C.c_char_p, C.c_void_p, C.POINTER(C.c_int))(LISTED, out, C.byref(own))
+    assert [(a.repo, a.game, a.dropped) for a in out[:n]] == [(b'me/q2-foo', b'\x00', b'\x00'), (b'you/q2-mine', b'\x00', b'\x00'),
+                                                             (b'you/q2-play', b'\x01', b'\x01')]
+
 
 
 @pytest.mark.parametrize('theme', (b'0', b'1', b'2'))  # Minimal, Classic, Modern

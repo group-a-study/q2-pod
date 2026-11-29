@@ -45,6 +45,8 @@ About's **Version** row reads the same literal, so it shows the stock firmware's
 
 `--update-repo OWNER/NAME` points **Network update** at another GitHub repo's latest release, so a fork's test builds update from the fork's own releases. It defaults to `DiamondBond/q2-pod`, so a build without it is unchanged. The manifest records it as `update_repo`, and `tools/release.py` refuses a build that points anywhere else.
 
+This fork adds two more for its test builds. `--extra-app "OWNER/REPO [Name]"` (repeatable) lists that app in the App Store ahead of the fetched `sources.list`, so where both name the same id (`q2-airplay` from two owners) the build's repo is the one installed and updated; the lines go in the rootfs as `/etc/q2-extra-sources.list`. `--no-store-games` lists no games, the fetched list's or the card's `custom-sources.list`'s, and drops the Apps and Games tabs; an installed game stays on the page so it can be removed. The manifest records both (`extra_apps`, `store_games`).
+
 Development builds also start `q2remote`, a key-gated root shell with screenshots and input over Wi-Fi, for developers and agents; see [remote.md](remote.md).
 
 ## Tests

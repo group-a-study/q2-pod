@@ -1227,6 +1227,12 @@ def bold_font():
 # The LPPL asks a modified font to say so itself, and where the original is: assets/fonts/README-classic-light.txt
 CLASSIC_LIGHT_TTF = 'release/assets/default/raw/fonts/classic-light.ttf'
 # OFL 2 asks each copy to hold its licence, and the subsets' name tables don't: these ship beside the fonts
+# --extra-app's lines (fork-only): netupdate.c's custom_sources puts them ahead of the fetched sources.list, so an id
+# both name is the build's. Only a build given some has the file.
+EXTRA_SOURCES = 'etc/q2-extra-sources.list'
+# --no-store-games (fork-only): there, netupdate.c lists no games, the fetched list's or the card's, and the App Store
+# has no tabs unless an installed game is still to remove. Empty.
+NO_STORE_GAMES = 'etc/q2-store-no-games'
 FONT_NOTICES = ('LiberationSans-OFL.txt', 'GUST-FONT-LICENSE.txt', 'README-classic-light.txt', 'Inter-OFL.txt')
 # The lyrics page (patch/lyrics.c, fork-only) draws Latin lines in Inter Display ExtraBold (OFL, assets/fonts/Inter-OFL.txt),
 # subset to the characters lyrics.c's ly_inter accepts; AWTK loads it by name ("lyric") on first use.
@@ -2078,7 +2084,7 @@ def stock_header(context, ranges, themes, dev=0, repo=REPO):
     header.append(f'#define QS_LIT "{qs_lit()}"')  # quick_settings.c quick_page: Classic's buttons that are on
     return '\n'.join(header)+'\n'
 
-def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragma: no mutate block
+def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False, extra_apps=(), store_games=True):  # pragma: no mutate block
     check(dev or version_ok(VERSION, BETA), f'VERSION must be three single digits (x.y.z) and BETA 0-9: {VERSION}, {BETA}')
     version = TAG
     check(re.fullmatch(r'[A-Za-z0-9-]+/[A-Za-z0-9._-]+', repo), f'{repo}: not a GitHub owner/name')  # a C string
@@ -2537,6 +2543,8 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
                                BOLD_TTF: (FONT, bold),
                                CLASSIC_LIGHT_TTF: (FONT, classic_light),
                                LYRIC_FONT: (FONT, (ROOT/'assets/fonts/lyric.ttf').read_bytes()),
+                               **({EXTRA_SOURCES: ('etc/hosts', ''.join(line + '\n' for line in extra_apps).encode())} if extra_apps else {}),
+                               **({NO_STORE_GAMES: ('etc/hosts', b'')} if not store_games else {}),
                                **{'release/assets/default/raw/fonts/' + n: ('etc/hosts', (ROOT/'assets/fonts'/n).read_bytes()) for n in FONT_NOTICES},
                                **({REMOTE: (HELPER_LIKE, compile_helper(out, cat, 'remote', 'q2remote', HELPER_LIBS[:1]))} if dev else {})}.items():
         stock = need(inode(p, like.encode()), f'Missing stock inode for {path}')
@@ -2630,7 +2638,7 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
         rootfs_sha256=sha(newsq.read_bytes()), kernel_sha256=sha(blobs['recovery-update/xImage']),
         patch_bytes=len(payload), ring_step_pixels=RING_STEP,
         audio_extension_calls=[dict(address=hex(a), original='0x0320f809', replacement=hex(jal(ps['ringnav_audio_extension']))) for a in AUDIO_EXTENSION_CALLS],
-        version=version, dev=dev, update_repo=repo, peq=audio, bluealsa_sha256=sha(bluealsa), q2video_sha256=sha((out/'q2video').read_bytes()), q2boot_sha256=sha((out/'q2boot').read_bytes()), **({'q2remote_sha256': sha((out/'q2remote').read_bytes())} if dev else {}), compact_code=code_changes, changed_assets=changed_assets, logo_sha256=sha(logo_data),
+        version=version, dev=dev, update_repo=repo, extra_apps=list(extra_apps), store_games=store_games, peq=audio, bluealsa_sha256=sha(bluealsa), q2video_sha256=sha((out/'q2video').read_bytes()), q2boot_sha256=sha((out/'q2boot').read_bytes()), **({'q2remote_sha256': sha((out/'q2remote').read_bytes())} if dev else {}), compact_code=code_changes, changed_assets=changed_assets, logo_sha256=sha(logo_data),
         patch_symbols={n:hex(v) for n,v in ps.items() if n.startswith('stock_')},
         tools={t:run(t,'--version').splitlines()[0] for t in ['clang','ld.lld','llvm-objcopy']} |
               {'imagemagick': imagemagick('-version', data=b'').decode().splitlines()[0]})
@@ -2648,8 +2656,15 @@ if __name__ == '__main__':
     ap.add_argument('--stock-flac', action='store_true', help="stock FLAC decoder paths, not the fast paths")
     ap.add_argument('--update-repo', default=REPO, metavar='OWNER/NAME',
                     help="GitHub repo whose latest release Network Update fetches (default: %(default)s), for a fork's test builds")
+    ap.add_argument('--extra-app', action='append', default=[], metavar='"OWNER/REPO [Name]"', dest='extra_apps',
+                    help="a sources.list line every App Store list gets ahead of the fetched one's, its id then this build's (repeatable), for a fork's test builds")
+    ap.add_argument('--no-store-games', action='store_false', dest='store_games',
+                    help="the App Store lists no games, the fetched list's or the card's (fork-only)")
     a=ap.parse_args()
     try:
-        build(a.zip,a.out.resolve(),a.logo,a.dev,a.update_repo,a.stock_flac)
+        for line in a.extra_apps:
+            if not re.fullmatch(r'[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]+( [^\x00-\x1f\x7f]{1,31})?', line):
+                raise ValueError(f'--extra-app {line!r}: not "OWNER/REPO [Name]"')
+        build(a.zip,a.out.resolve(),a.logo,a.dev,a.update_repo,a.stock_flac,a.extra_apps,a.store_games)
     except (OSError, ValueError, zipfile.BadZipFile, subprocess.CalledProcessError) as exc:
         ap.error(str(exc))

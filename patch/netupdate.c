@@ -23,10 +23,11 @@ const char *netupdate_tag(const char *location) {
 #define SH_DIR CARD "/.q2"
 #define STAGING SH_DIR "/staging"
 #define SH_CAP (1u << 30) /* the most an install may unpack */
-/* The App Store's apps, the list's and then the card's own (custom_sources). ponytail: a fixed
- * table, 224 bytes an app in shelf_apps and again in sh.next; past 48 the card's lines go first,
- * then the list's last, with nothing said. Raise it as the list nears it. */
-#define SH_MAX 48
+/* The App Store's apps, the build's own (SH_EXTRA), the list's and then the card's own
+ * (custom_sources). ponytail: a fixed table, 224 bytes an app in shelf_apps and again in sh.next;
+ * past 64 the card's lines go first, then the list's last, with nothing said. Raise it as the list
+ * nears it (fork-only: 64, upstream's 48, as this fork's builds list more). */
+#define SH_MAX 64
 
 enum { SH_OK, SH_NET, SH_SPACE, SH_CARD, SH_MISSING, SH_BAD, SH_CANCELLED, SH_BUSY };
 /* repo: its GitHub owner/name; id: the repo's name less "q2-", for the card folder .<id>, the tag
@@ -784,6 +785,10 @@ void netupdate_poll(void) {
 #define SH_LIST SH_DIR "/sources.list" /* the last list fetched, for the page offline */
 #define SH_LIST_URL "https://raw.githubusercontent.com/DiamondBond/q2-pod/main/sources.list"
 #define SH_CUSTOM SH_DIR "/custom-sources.list" /* the user's own, never fetched or copied */
+/* the build's own (tools/build.py --extra-app, EXTRA_SOURCES; fork-only), in the rootfs */
+#define SH_EXTRA PEQ_ROOT "/etc/q2-extra-sources.list"
+/* there when the build lists no games (tools/build.py --no-store-games; fork-only) */
+#define SH_NO_GAMES PEQ_ROOT "/etc/q2-store-no-games"
 #define SH_STALE_MS (10 * 60 * 1000ull)
 #define SH_RECHECK_MS (60 * 1000ull) /* Check for Updates' least gap: a request per app */
 #define SH_LOST 2 /* apps in a row with no answer from GitHub: a check ends there */
@@ -873,14 +878,34 @@ static int latest(shelf_app *a, void **keep) {
 
 /* list's apps into out, then SH_CUSTOM's after an "[Apps]" line, none without a list: shelf_sources
  * keeps an id's first line, so a custom line whose id the list has is skipped, and SH_MAX cuts
- * custom lines first. The count; *own, the list's. */
+ * custom lines first. The build's own lines (SH_EXTRA, tools/build.py --extra-app; fork-only) go
+ * ahead of the list's, so an id both name is the build's: this fork's apps over another's copy.
+ * The count; *own, the list's, the build's among them. */
 static int custom_sources(const char *list, shelf_app *out, int *own) {
-    unsigned m = 0, size;
-    char *mine = read_all(SH_CUSTOM, 1u << 16, &m), *both = 0;
+    unsigned m = 0, e = 0, size;
+    char *mine = read_all(SH_CUSTOM, 1u << 16, &m), *both = 0, *extra = 0, *ours = 0;
+    if (list && (extra = read_all(SH_EXTRA, 1u << 12, &e)) &&
+        (ours = calloc(1, size = e + strlen(list) + 2)))
+        snprintf(ours, size, "%s\n%s", extra, list), list = ours;
     int n = *own = list ? shelf_sources(list, out, SH_MAX) : 0;
     if (mine && n && (both = calloc(1, size = strlen(list) + m + 9)))
         snprintf(both, size, "%s\n[Apps]\n%s", list, mine), n = shelf_sources(both, out, SH_MAX);
-    free(mine), free(both);
+    free(mine), free(both), free(extra), free(ours);
+    /* fork-only: no game listed, the list's or the card's; an installed one stays, dropped, so its
+     * row can remove it */
+    if (n && file_mode(SH_NO_GAMES)) {
+        int k = 0, kept = 0;
+        char tag[64];
+        for (int i = 0; i < n; ++i) {
+            if (out[i].game) {
+                snprintf(tag, sizeof tag, SH_DIR "/apps/%s.tag", out[i].id);
+                if (!file_mode(tag)) continue;
+                out[i].dropped = 1;
+            }
+            kept += i < *own, out[k++] = out[i];
+        }
+        n = k, *own = kept;
+    }
     return n;
 }
 
@@ -1344,8 +1369,13 @@ static const char *const sh_tabs[2] = { N_("Apps"), N_("Games") };
  * tab's apps (sh_shown) in the list's order; built again when a job's end or the tab changes which.
  * The tabs' badges and Update All's count are counted here too: only a job's end changes them. */
 static void sh_rows(void) {
-    int map[SH_MAX + 2] = { ROW_CHECK }, n = 1, updates[2] = { 0, 0 };
-    for (int i = 0; i < shelf_n; ++i) updates[(int)apps[i].game] += sh_updatable(i);
+    int map[SH_MAX + 2] = { ROW_CHECK }, n = 1, updates[2] = { 0, 0 }, games = 0;
+    for (int i = 0; i < shelf_n; ++i)
+        updates[(int)apps[i].game] += sh_updatable(i), games |= apps[i].game && sh_shown(i);
+    /* fork-only: a build that lists no games has no tabs, unless an installed one is still to
+     * remove */
+    int tabs = games || !file_mode(SH_NO_GAMES);
+    if (!tabs) sh.tab = 0;
     if ((sh.updates = updates[0] + updates[1])) map[n++] = ROW_ALL;
     for (int i = 0; i < shelf_n; ++i)
         if (sh_shown(i) && apps[i].game == sh.tab) map[n++] = i;
@@ -1353,7 +1383,7 @@ static void sh_rows(void) {
         memcpy(sh.map, map, sizeof map);
         sh.rows = 0;
         widget_t *view = page_list(sh.page, sh.page, 0, tr("App Store"), n, 64);
-        sh.strip = store_tabs(sh.page, view, sh_tabs, shelf_tab);
+        sh.strip = tabs ? store_tabs(sh.page, view, sh_tabs, shelf_tab) : store_tabs(0, 0, 0, 0);
         for (int r = 0; r < n; ++r) {
             int i = map[r];
             /* sh_text writes the detail: a blank one, or a theme would centre the name over it */
