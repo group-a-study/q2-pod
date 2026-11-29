@@ -1227,6 +1227,7 @@ static const unsigned initial_misc[][2] = {
     /* clang-format on */
 };
 
+unsigned initial_class(unsigned c);
 /* Initial of the active alphabetic key; UTF-8 is decoded without losing non-ASCII names. */
 static unsigned initial(int i) {
     void *r = deque_at(cf.albums, (unsigned)i);
@@ -1245,6 +1246,13 @@ static unsigned initial(int i) {
             c = (c << 6) | (*p++ & 63);
         }
     }
+    return initial_class(c);
+}
+
+/* The letter code point c sorts under: A-Z upper-cased, '#' for any other ASCII and for numbers,
+ * punctuation and separators, else c itself. Shared with the lists' letters (navigation.c;
+ * fork-only). */
+unsigned initial_class(unsigned c) {
     if (c >= 'a' && c <= 'z') c -= 32;
     if (c < 128) return c >= 'A' && c <= 'Z' ? c : '#';
     for (unsigned k = 0; k < sizeof initial_misc / sizeof *initial_misc; ++k)

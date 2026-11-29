@@ -506,7 +506,16 @@ static int home_done(void *w, event_t *event) {
 
 static widget_t *surface(widget_t *target, widget_t **other);
 
+/* Cover Flow's letters under a finger still on the wheel (fork-only, an iPod classic's): once a
+ * spin's ticks go by letters (home_step), every tick is a letter, either way and at any pace, and
+ * the big letter stays up until the finger lifts. */
+static int cf_held __attribute__((section(".scratch")));
+static int cf_letters_held(void) {
+    if (cf_held && !wheel_held) cf_held = 0;
+    return cf_held;
+}
 static int cf_letter_expire(const void *info) {
+    if (cf_letters_held()) return 8; /* RET_REPEAT: the letter stays under the finger */
     st.cf_letter_timer = st.cf_letter = 0;
     widget_t *w = surface(0, 0);
     if (w && w == st.cf_letter_surface) widget_invalidate_force(w, 0);
@@ -596,6 +605,7 @@ static void home_step(widget_t *w, int dir, unsigned now, int jump) {
     int from = (I(w, SLIDE_INDEX) - goal / stride - dir) % n;
     if (from < 0) from += n;
     int steps = jump ? coverflow_jump(w, from, dir, &letter) : 1;
+    if (jump) cf_held = letter && wheel_held;
     goal -= dir * stride * (steps - 1);
     int to = I(w, SLIDE_INDEX) - goal / stride;
     if (coverflow_bounded(w) && (to < 0 || to >= n)) {
@@ -1759,7 +1769,12 @@ unsigned put_num(unsigned *s, unsigned v) {
     return n;
 }
 
+static int letters_held(void);
+int letters_article(widget_t *w, int local);
+const unsigned *letters_text(widget_t *w, widget_t *row);
 static int letter_expire(const void *info) {
+    if (letters_held())
+        return 8; /* RET_REPEAT: the letter stays under a finger still on the wheel */
     st.letter_timer = 0;
     widget_t *w = surface((void *)0, (void *)0);
     if (w && w == st.wheel_surface) widget_invalidate_force(w, (void *)0);
@@ -1802,8 +1817,9 @@ static int own_order(const char *page) {
  * textless row shows nothing. The fill color and clip are restored. */
 static void paint_letter(widget_t *w, canvas_t *canvas) {
     rect_t old;
-    if (!st.letter_timer || w != st.wheel_surface || st.wheel_run <= LIST_FIRST_MS ||
-        st.touch_mode || !P(canvas, CANVAS_LCD) || !load_rows(&g_menu, w) ||
+    if (!st.letter_timer || w != st.wheel_surface ||
+        (st.wheel_run <= LIST_FIRST_MS && !letters_held()) || st.touch_mode ||
+        !P(canvas, CANVAS_LCD) || !load_rows(&g_menu, w) ||
         (g_menu.ctx >= 0 && contexts[g_menu.ctx].kind == CTX_FIXED) || /* menus: not alphabetical */
         /* nor Library's categories beside Home's pane */
         !tk_strcmp(widget_get_prop_str(w, "name", ""), "scroll_view_localmusic") ||
@@ -1813,10 +1829,11 @@ static void paint_letter(widget_t *w, canvas_t *canvas) {
         coverflow_tracks(window_of(w)))
         return;
     int i = index_of(&g_menu, widget_get_prop_int(w, SEL, -1));
-    const unsigned *s = i < 0 ? (void *)0 : row_id(g_menu.at[i]).title;
+    const unsigned *s = i < 0 ? (void *)0 : letters_text(w, g_menu.at[i]);
     while (s && *s == ' ') ++s;
     if (!s || !*s || !clip_surface(canvas, &g_menu, &old)) return;
-    if (g_menu.ctx >= 0 && contexts[g_menu.ctx].kind == CTX_LOCAL) { /* the letter it sorts under */
+    /* the letter it sorts under: past an article in a library list, or as the letters read it */
+    if (letters_article(w, g_menu.ctx >= 0 && contexts[g_menu.ctx].kind == CTX_LOCAL)) {
         char head[8];
         unsigned k = 0;
         for (; k < 7 && s[k]; ++k) head[k] = (char)(s[k] < 128 ? s[k] : 127);
@@ -2845,7 +2862,8 @@ int ringnav_paint(widget_t *w, canvas_t *canvas) {
     coverflow_paint(w, canvas);
     lockscreen_paint(w, canvas);
     if (w == st.cf_letter_surface && st.cf_letter &&
-        (st.cf_letter_held || (unsigned)time_now_ms() - st.cf_letter_at < LETTER_MS) &&
+        (st.cf_letter_held || cf_letters_held() ||
+         (unsigned)time_now_ms() - st.cf_letter_at < LETTER_MS) &&
         P(canvas, CANVAS_LCD)) {
         unsigned fill = (unsigned)I(P(canvas, CANVAS_LCD), LCD_FILL_COLOR);
         cf_label(w, canvas);
@@ -9607,6 +9625,277 @@ int search_key(unsigned key) {
     return 1;
 }
 
+/* Library letters (fork-only: upstream's lists step more rows a tick and show the big letter).
+ * A list in name order (Songs, Artists, Albums, Album Artists, Genres, Composers, Playlists,
+ * Folder, a card app's A to Z) goes a row a tick, without the speed-up or its big letter, as Cover
+ * Flow a cover a tick; spun on for LIST_LETTER_MS (letter_spun: by the wheel's own clock, so a slow
+ * paint of tall rows can't break the spin), it goes by letters as Cover Flow does: each tick
+ * takes the selection to the first row of the next letter, or turning back of the one before, no
+ * sooner than LIST_LETTER_PACE_MS after the last, so they come at a steady beat however hard the
+ * spin; the ticks between wait. paint_letter's big letter shows the row each lands on. As on an
+ * iPod classic, the run and its letter stay while the finger stays on the wheel: slower, paused or
+ * turned back, every tick is still a letter (letters_held). A lift ends it, and rows go one a tick
+ * again from that letter's first. A row's letter is initial_class of its first character, an
+ * accented Latin letter as its base (É under E), past an article when the list sorts without them
+ * (ll.art, whichever reads in order). A row list (kind 1) has every row's text, the row's first
+ * text or its second (ll.slot, whichever reads in order: a count can come first); a virtual table
+ * (kind 2) only its pooled rows', so its records are found at a run's start (letters_list): the
+ * showlist's or Playlists' (p_deque_playlist) field, rows ahead of them (Import and Export) and the
+ * row's text that the pooled rows show (table_source; a file's name may show without its
+ * extension); without one the table keeps the rows' speed-up. Name order is judged on
+ * LETTER_SAMPLES rows spread over the list: more than LETTER_DESCENTS steps back in letter order,
+ * and a tenth of them, (Recently Added, a playlist, an album's tracks) and it keeps the speed-up
+ * too. A list that isn't is judged again LETTER_REJUDGE_MS on, in case its rows were still binding.
+ * ponytail: a letter of thousands of rows is walked a row at a time, as Cover Flow's are. */
+#define LIST_LETTER_MS 700
+#define LIST_LETTER_PACE_MS 140
+#define LETTER_SAMPLES 64
+#define LETTER_DESCENTS 3
+#define LETTER_REJUDGE_MS 250
+extern unsigned initial_class(unsigned c);
+static struct {
+    void *deque,
+        *src; /* a table's records (src: the global holding them): row i is record i - off's */
+    void *w;  /* the surface a run of letters is on (on) */
+    unsigned at, seen; /* the last letter's time, and the last tick's in a letter run */
+    unsigned judged;   /* when the list was last judged */
+    void *jw;          /* the list judged (jrows long), and its last tick's time */
+    unsigned tick;
+    int ok, field, off, on, art, slot, jrows;
+} ll __attribute__((section(".scratch")));
+
+/* A run of letters is on while the finger that started it stays on the wheel, as an iPod classic's:
+ * the big letter stays up, and every tick, slow or fast, either way, is a letter. A lift ends it,
+ * once letter_expire sees the wheel let go (LETTER_MS on, so a quick re-grip goes on). */
+static int letters_held(void) {
+    if (ll.on && !wheel_held) ll.on = 0;
+    return ll.on;
+}
+/* Whether the letters' run on w reads its rows past their articles; else local (paint_letter's). */
+int letters_article(widget_t *w, int local) { return ll.on && ll.w == w ? ll.art : local; }
+
+/* A spin this long so far, by the wheel's own clock (playback.c wheel_spin_at); the ramp's, by the
+ * UI's, counts too (letter_tick). */
+static int letter_spun(unsigned now, int ms) {
+    unsigned at = wheel_spin_at;
+    return at && (int)(now - (at & ~1u)) >= ms;
+}
+
+static unsigned utf8_next(const unsigned char **p) {
+    unsigned c = *(*p)++;
+    if (c < 0xc2 || c > 0xf4) return c;
+    unsigned n = c < 0xe0 ? 1 : c < 0xf0 ? 2 : 3;
+    c &= (1u << (6 - n)) - 1;
+    for (unsigned j = 0; j < n; ++j) {
+        if ((**p & 0xc0) != 0x80) return 0xfffd;
+        c = (c << 6) | (*(*p)++ & 63);
+    }
+    return c;
+}
+
+/* An accented Latin letter's base (U+00C0-U+017F), as a sort by name keeps it; else c. */
+static unsigned latin_base(unsigned c) {
+    static const char base[] = "AAAAAAACEEEEIIIIDNOOOOO#OUUUUYTSAAAAAAACEEEEIIIIDNOOOOO#OUUUUYTY"
+                               "AAAAAACCCCCCCCDDDDEEEEEEEEEEGGGGGGGGHHHHIIIIIIIIIIIIJJKKKLLLLLLLLLL"
+                               "NNNNNNNNNOOOOOOOORRRRRRSSSSSSSSTTTTTTUUUUUUUUUUUUWWYYYZZZZZZS";
+    return c >= 0xc0 && c < 0x180 ? (unsigned char)base[c - 0xc0] : c;
+}
+
+/* Whether UTF-8 s reads as the wide text t, or as t and an extension of up to 5 characters
+ * (Folder shows a file's name without its own). */
+static int same_text(const unsigned char *s, const unsigned *t) {
+    while (*s && *t)
+        if (utf8_next(&s) != *t++) return 0;
+    if (*t) return 0;
+    if (!*s) return 1;
+    if (*s != '.') return 0;
+    for (int n = 1; s[n]; ++n)
+        if (n > 5 || s[n] == '/' || s[n] == '.') return 0;
+    return 1;
+}
+
+static void row_text_walk(void *w, int depth, int *budget, int *slot, const unsigned **out) {
+    if (!w || depth == 4 || *out || --*budget < 0) return;
+    const unsigned *s = widget_get_text(w);
+    if (s && *s && (*slot)-- == 0) {
+        *out = s;
+        return;
+    }
+    unsigned n = widget_count_children(w);
+    for (unsigned i = 0; i < n && !*out; ++i)
+        row_text_walk(widget_get_child(w, i), depth + 1, budget, slot, out);
+}
+/* The row's slot-th text in a pre-order walk, as row_id's: 0 its first. */
+static const unsigned *row_text(void *e, int slot) {
+    const unsigned *out = (const unsigned *)0;
+    int budget = 32;
+    row_text_walk(e, 0, &budget, &slot, &out);
+    return out;
+}
+
+/* The row's text paint_letter shows: the one the letters' run on w reads (ll.slot), else its first.
+ */
+const unsigned *letters_text(widget_t *w, widget_t *row) {
+    return row_text(row, ll.on && ll.w == w && g_menu.kind == 1 ? ll.slot : 0);
+}
+
+static const unsigned char *table_text(int i) {
+    void *d = ll.deque;
+    int k = i - ll.off;
+    void *r = d && k >= 0 && (unsigned)k < deque_size(d) ? deque_at(d, (unsigned)k) : (void *)0;
+    return r ? (const unsigned char *)P(r, ll.field) : (const unsigned char *)0;
+}
+
+/* The letter row i sorts under, 0 for a row without text. */
+static unsigned row_initial(menu_t *m, int i) {
+    unsigned c[8], k = 0;
+    if (m->kind == 1) {
+        int j = i < m->n && m->id[i] == i ? i : index_of(m, i); /* a row list's ids are its order */
+        const unsigned *s = j < 0 ? (const unsigned *)0 : row_text(m->at[j], ll.slot);
+        if (!s) return 0;
+        while (*s == ' ') ++s;
+        for (; k < 7 && s[k]; ++k) c[k] = s[k];
+    } else {
+        const unsigned char *s = table_text(i);
+        if (!s) return 0;
+        while (*s == ' ') ++s;
+        while (k < 7 && *s) c[k++] = utf8_next(&s);
+    }
+    if (!k) return 0;
+    char head[8];
+    for (unsigned j = 0; j < k; ++j) head[j] = (char)(c[j] < 128 ? c[j] : 127);
+    head[k] = 0;
+    unsigned skip = ll.art ? article(head) : 0;
+    return initial_class(latin_base(c[skip < k ? skip : 0]));
+}
+
+/* A table's records: the showlist's or Playlists' field (and the rows ahead of them) whose text
+ * the pooled rows show, their first text or their second: every one with text but a quarter at
+ * most (an Unknown row's own), two at least. */
+static int table_source(menu_t *m) {
+    static const unsigned short fields[] = { REC_TITLE, REC_NAME, REC_ALBUM, REC_ARTIST,
+                                             REC_ALBUM_ARTIST };
+    void *const srcs[] = { (void *)p_deque_showlist, (void *)p_deque_playlist };
+    ll.src = srcs[0], ll.deque = P(srcs[0], 0); /* judged, found or not */
+    for (unsigned g = 0; g < sizeof srcs / sizeof *srcs; ++g) {
+        void *d = P(srcs[g], 0);
+        unsigned n = d ? deque_size(d) : 0;
+        for (unsigned f = 0; n && f < sizeof fields / sizeof *fields; ++f)
+            for (int off = 0; off <= 2; ++off)
+                for (int slot = 0; slot <= 1; ++slot) {
+                    int good = 0, bad = 0;
+                    for (int j = 0; j < m->n; ++j) {
+                        const unsigned *t = row_text(m->at[j], slot);
+                        int k = m->id[j] - off;
+                        if (!t || !*t || k < 0 || (unsigned)k >= n) continue;
+                        void *r = deque_at(d, (unsigned)k);
+                        const unsigned char *s = r ? (const unsigned char *)P(r, fields[f]) : 0;
+                        if (s && same_text(s, t))
+                            ++good;
+                        else
+                            ++bad;
+                    }
+                    if (good >= 2 && 4 * bad <= good) {
+                        ll.src = srcs[g], ll.deque = d, ll.field = fields[f], ll.off = off;
+                        return 1;
+                    }
+                }
+    }
+    return 0;
+}
+
+/* How often m's letters step back over LETTER_SAMPLES rows spread across it, as ll reads them;
+ * *seen the rows with a letter, *changes how often the letter changes. */
+static int descents(menu_t *m, int *seen, int *changes) {
+    unsigned last = 0;
+    int back = 0, step = m->rows > LETTER_SAMPLES ? m->rows / LETTER_SAMPLES : 1;
+    *seen = *changes = 0;
+    for (int i = 0; i < m->rows; i += step) {
+        unsigned c = row_initial(m, i);
+        if (!c) continue;
+        c = c == '#' ? 1 : c;
+        if ((*seen)++ && c != last) ++*changes, back += c < last;
+        last = c;
+    }
+    return back;
+}
+
+/* Whether m reads in name order, past articles or not, by its rows' first text or second (a row
+ * list's), whichever steps back least, then changes letter most (a count of one letter reads in
+ * no order): at most LETTER_DESCENTS times, or a tenth of its letters ('#' first; ASCII's '_'
+ * after Z, folders before files, the Playlists' rows ahead and an Unknown row at the end each step
+ * back once). ll keeps the reading. */
+static int name_order(menu_t *m) {
+    int best = -1, most = 0, art = 0, slot = ll.slot, n = 0;
+    for (int sl = 0; sl <= (m->kind == 1); ++sl)
+        for (int a = 1; a >= 0; --a) {
+            int seen, changes;
+            if (m->kind == 1) ll.slot = sl;
+            ll.art = a;
+            int back = descents(m, &seen, &changes);
+            if (seen >= 2 && changes &&
+                (best < 0 || back < best || (back == best && changes > most)))
+                best = back, most = changes, art = a, n = seen, slot = ll.slot;
+        }
+    ll.art = art, ll.slot = slot;
+    return best >= 0 && (best <= LETTER_DESCENTS || 10 * best <= n);
+}
+
+/* The first row of the next letter from row from, or turning back of the letter before; -1 past
+ * the list's last letter or before its first. */
+static int letter_row(menu_t *m, int from, int dir) {
+    unsigned c = row_initial(m, from);
+    int to = from + dir;
+    if (dir > 0) {
+        while (to < m->rows && row_initial(m, to) == c) ++to;
+        return to < m->rows ? to : -1;
+    }
+    while (to >= 0 && row_initial(m, to) == c) --to;
+    if (to < 0) return -1;
+    c = row_initial(m, to);
+    while (to > 0 && row_initial(m, to - 1) == c) --to;
+    return to;
+}
+
+/* Whether m is a list the letters go through: a row list or table past SHORT_LIST_MAX rows, not a
+ * menu, in name order. It is judged at a run's first tick and kept for the run; again on a tick
+ * LETTER_REJUDGE_MS after it was judged out of order, its rows perhaps still binding, and when a
+ * table's records were replaced under it, a run of letters going on if it still reads in order. */
+static int letters_list(menu_t *m, unsigned now) {
+    if ((m->kind != 1 && m->kind != 2) || m->rows <= SHORT_LIST_MAX ||
+        (m->ctx >= 0 && contexts[m->ctx].kind == CTX_FIXED) ||
+        !tk_strcmp(widget_get_prop_str(m->w, "name", ""), "scroll_view_localmusic"))
+        return 0;
+    int stale = m->kind == 2 && ll.src && ll.deque != P(ll.src, 0);
+    if (m->w != ll.jw || m->rows != ll.jrows || now - ll.tick > LETTER_MS || stale ||
+        (ll.ok < 0 && now - ll.judged > LETTER_REJUDGE_MS)) {
+        ll.ok = (m->kind == 1 || table_source(m)) && name_order(m) ? 1 : -1;
+        ll.judged = now, ll.jw = m->w, ll.jrows = m->rows;
+    }
+    ll.tick = now;
+    if (ll.ok < 0) ll.on = 0;
+    return ll.ok > 0;
+}
+
+/* A tick's letter on a list in name order (letters_list), from row id: the row it goes to, -1 to
+ * wait for the pace, or -2 for a row (no letters yet, or past the last). A run starts from a spin
+ * and stays while the finger does (letters_held). */
+static int letter_tick(menu_t *m, int id, int dir, unsigned now) {
+    if (!letters_held() || ll.w != m->w) {
+        ll.on = 0;
+        if (!letter_spun(now, LIST_LETTER_MS) && (int)st.wheel_run - 1 < LIST_LETTER_MS) return -2;
+        if (now - ll.seen > LETTER_MS) ll.at = now - LIST_LETTER_PACE_MS; /* a new run: at once */
+        ll.on = 1, ll.w = m->w;
+    }
+    ll.seen = now;
+    rearm(&st.letter_timer, letter_expire, LETTER_MS);
+    if (now - ll.at < LIST_LETTER_PACE_MS) return -1;
+    int to = letter_row(m, id, dir);
+    if (to < 0) return -2; /* the last letter: rows on to the end */
+    ll.at = now;
+    return to;
+}
+
 int ringnav(void *ctx, event_t *event) {
     pull_cancel();
     /* The stock filter dereferences the event before returning. */
@@ -9882,7 +10171,9 @@ int ringnav(void *ctx, event_t *event) {
     if (is_home(top, w)) {
         if (coverflow_wheel_on(w)) return STOP; /* a tick queued as the wheel went raw */
         int speed = ramp(top, w, g_menu.scope, g_menu.ctx, dir, now, CF_FIRST_MS, LIST_RAMP_MS);
-        home_step(w, dir, now, speed > 1);
+        home_step(w, dir, now,
+                  speed > 1 || letter_spun(now, CF_FIRST_MS) ||
+                      (cf_letters_held() && st.cf_letter_surface == w));
         widget_invalidate_force(w, (void *)0);
         return STOP;
     }
@@ -9904,10 +10195,19 @@ int ringnav(void *ctx, event_t *event) {
         int id = widget_get_prop_int(w, SEL, -1);
         /* No letter over a list in an order of its own. Tested here, as at paint the top may
          * already be the page a Return brings back. */
-        if (step > 1 && !own_order(widget_get_prop_str(top, "name", "")))
-            rearm(&st.letter_timer, letter_expire, LETTER_MS);
+        int own = own_order(widget_get_prop_str(top, "name", ""));
+        /* Fork-only: a list in name order goes a row a tick until its letters start, as Cover Flow
+         * a cover a tick: no speed-up first, so the big letter shows only with the letters, and
+         * stays with them while the finger does. Other lists keep the rows' speed-up and its
+         * letter. */
+        int named = id >= 0 && !own && letters_list(&g_menu, now);
+        if (named && !ll.on) step = 1;
+        if (step > 1 && !own) rearm(&st.letter_timer, letter_expire, LETTER_MS);
         int next = clamp_step(id < 0 ? (cur >= 0 ? g_menu.id[cur] : 0) : id, g_menu.rows - 1,
                               id < 0 ? 0 : dir * step);
+        int jump = named ? letter_tick(&g_menu, id, dir, now) : -2;
+        if (jump == -1) return STOP; /* between letters: the tick waits for the pace */
+        if (jump >= 0) next = jump;
         if (next == 0 || next == g_menu.rows - 1) drop_wheel();
         if (next == id) {
             if (!ring_list(&g_menu) || id < 0) {
