@@ -5016,8 +5016,14 @@ assert m.cover('02.opus',out=b'')==0 and m.files=={m.dst:b'old'} and m.seen.coun
 assert m.cover('02.opus',out=b'')==0 and m.seen==['toolsGetAlbumCover'],m.seen  # the miss is remembered
 assert m.cover('03.opus',out=b'jpeg')==1 and m.files=={m.dst:b'jpeg'} and 'toolsGetExternCover' not in m.seen
 assert m.seen.index('pthread_mutex_unlock')<m.seen.index('fork')<m.seen.index('pthread_mutex_lock')
-assert m.cover('04.opus','coverflow_album_cover',extern=1)==1 and m.seen==['toolsGetAlbumCover','toolsGetExternCover']
+assert m.cover('04.opus','coverflow_album_cover',extern=1)==1 and m.seen==['access','toolsGetAlbumCover','toolsGetExternCover']
 assert m.cover('05.opus','coverflow_album_cover',extern=0)==1 and 'fork' in m.seen
+# A playlist kept as an album (q2-applemusic's .q2-playlist beside its songs, fork-only): the Albums grid takes
+# the folder's picture, the playlist's, before the first song's embedded art; a track row keeps the song's own.
+assert m.cover('06.m4a','coverflow_album_cover',playlist=1,extern=1,found=1)==1 and m.seen==['access','toolsGetExternCover'],m.seen
+assert m.cover('06.m4a','coverflow_album_cover',playlist=1,extern=0,found=1)==1 and m.seen==['access','toolsGetExternCover','toolsGetAlbumCover'],m.seen
+assert m.cover('06.m4a',playlist=1,extern=1,found=1)==1 and m.seen==['toolsGetAlbumCover'],m.seen
+assert m.cover('07.m4a','coverflow_album_cover',playlist=0,extern=1,found=1)==1 and m.seen==['access','toolsGetAlbumCover'],m.seen
 passed()
 # Folder view's folder row (coverflow_folder_cover): stock asks for each song in directory order (the order
 # they were copied) until one has art; the folder's first song by name, as Folder view lists it, is tried

@@ -2024,6 +2024,18 @@ def test_album_cover_tries_the_folder_image_before_a_process(fw):
     assert g.coverflow_album_cover(b'/m/a.ogg', b'/d', 1, 1) == 1 and not fw.calls('fw_fork')
 
 
+@pytest.mark.parametrize('marked', [0, 1])
+def test_a_playlist_kept_as_an_album_shows_its_folder_picture_in_the_albums_grid(fw, marked):
+    # fork-only: q2-applemusic's Playlists/<name>/ with its .q2-playlist: the folder's picture before the song's own
+    g = api(fw)
+    fw.mock('fw_access', lambda p, *_: 0 if marked or not C.string_at(p).endswith(b'/.q2-playlist') else -1)
+    fw.mock('toolsGetExternCover', lambda *_: 1)
+    fw.mock('toolsGetAlbumCover', lambda *_: 1)
+    assert g.coverflow_album_cover(b'/m/p/a.m4a', b'/d', 1, 1) == 1
+    assert bool(fw.calls('toolsGetExternCover')) == bool(marked) and bool(fw.calls('toolsGetAlbumCover')) != bool(marked)
+    assert g.coverflow_grid_cover(b'/m/p/a.m4a', b'/d', 1, 1) == 1 and fw.calls('toolsGetAlbumCover')  # a track row: its own
+
+
 class Listing:
     def __init__(self, fw, names, d_type=8):
         self.entries = [Dirent(0, 0, 0, d_type, n) for n in names]

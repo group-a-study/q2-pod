@@ -3092,7 +3092,8 @@ class GridCoverMachine(Machine):
            'calloc@GLIBC_2.0')
     def __init__(self):
         super().__init__(); self.mock(*self.MOCKS); self.errno=self.alloc(4); self.word(self.errno,4)  # EINTR
-        self.files={}; self.handles={}; self.found=self.extern=0; self.out=None  # ffmpeg's output; None: no fork
+        self.mock('snprintf@GLIBC_2.0')  # playlist_album's path to .q2-playlist (the base machine formats it; fork-only)
+        self.files={}; self.handles={}; self.found=self.extern=self.playlist=0; self.out=None  # ffmpeg's output; None: no fork
     def hook(self,u,address,size,unused):
         name=self.handlers.get(address,'')
         if name not in self.MOCKS: return super().hook(u,address,size,unused)
@@ -3110,7 +3111,8 @@ class GridCoverMachine(Machine):
         elif name=='ftell': ret=len(self.files[self.handles[a]])
         elif name=='rename': self.files[self.text(b)]=self.files.pop(self.text(a))
         elif name=='unlink': self.files.pop(self.text(a),None)
-        elif name=='access': ret=0 if self.text(a).startswith('/mnt/mmc/A/') else -1
+        elif name=='access':  # the folder's files are there; its .q2-playlist only for a playlist's album (fork-only)
+            p=self.text(a); ret=0 if p.startswith('/mnt/mmc/A/') and (self.playlist or not p.endswith('/.q2-playlist')) else -1
         elif name=='calloc': ret=self.alloc(a*b)
         self.returns(ret,clobber=True)
     def cover(self,track,fn='coverflow_grid_cover',**kw):
