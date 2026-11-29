@@ -3762,9 +3762,11 @@ m=lyric_page(config={'WHEELSENSITIVITY':'100'}); loop(m); hold(m); loop(m,-14); 
 m=lyric_page(); loop(m); loop(m,-56); settle(m); assert y(m)==40
 assert follow(m,0)==40; m.advance(O['SCRUB_MS']+1000); assert settle(m)[-1]==40 and follow(m,0)==40
 assert not did(m,'playing_timer_clear') and not m.starts; passed()
-# Swiped away and back, the hold stays: the follow leaves them, hidden or shown.
-m.nodes[m.slide]['value']=0; loop(m); assert raw(m)==0 and follow(m,70)==40
-m.nodes[m.slide]['value']=1; loop(m); assert raw(m)==1 and follow(m,90)==40 and settle(m)[-1]==40; passed()
+# Swiped away, the hold goes and the follow jumps (stock's scroll_to) while the page is hidden;
+# back on the page the follow glides (fork-only: upstream keeps the hold until Now Playing goes).
+m.nodes[m.slide]['value']=0; loop(m); assert raw(m)==0 and follow(m,70)==70
+m.nodes[m.slide]['value']=1; loop(m); assert raw(m)==1 and follow(m,90)==70
+ys=settle(m); assert ys[-1]==90 and ys[0]<90,ys; passed()
 # Now Playing gone and opened again, the hold is gone: the follow moves them.
 f,ctx=m.handler(m.win,O['EVT_DESTROY']); step(m,address=f,args=(ctx,m.event,0,0),gap=0)
 scrub_page(m=m); m.nodes[m.win]['children'].append(m.slide); loop(m); follow(m,90); assert settle(m)[-1]==90; passed()
@@ -3794,7 +3796,7 @@ m=lyric_page(); loop(m); a=m.alloc(0x80); m.word(m.lrc+O['VIEW_ANIMATOR'],a); m.
 assert m.get(m.lrc+O['VIEW_ANIMATOR'])==0 and ('widget_animator_destroy',a) in [c[:2] for c in m.calls]; passed()
 # The report: scroll, swipe away, screen off, next song, screen on, swipe back: the new song's top.
 m=lyric_page(); m.handlers[0x53b67c]='stock_lyric_rows'; loop(m); loop(m,-56); settle(m)
-m.nodes[m.slide]['value']=0; loop(m); assert follow(m,20)==40  # off the page, still held
+m.nodes[m.slide]['value']=0; loop(m); assert follow(m,20)==20  # off the page: stock's jump (fork-only: the hold goes)
 m.byte(syms['g_backlight_status'],0); loop(m); m.word(O['MCL_POS'],2); assert loop(m)==0
 m.word(m.lrc+O['SCROLL_Y'],60); assert rows(m)==0  # a stale follow, then the new song's rows
 m.byte(syms['g_backlight_status'],1); loop(m); m.pressed=1; loop(m); m.nodes[m.slide]['value']=1; loop(m)
@@ -3990,7 +3992,7 @@ m.nodes[m.slide]['value']=0; m.playtime=12; assert loop(m)==SLOT and loop(m,ms=2
 m.nodes[m.slide]['value']=1; loop(m)
 loop(m,-28); loop(m,-28); m.word(payload_syms['wheel_held'],0); assert settle(m)[-1]==3*SLOT  # two ticks take over
 m.word(payload_syms['wheel_held'],1); m.playtime=30; assert settle(m)[-1]==3*SLOT; passed()
-m.nodes[m.slide]['value']=0; assert loop(m,ms=250)==3*SLOT; m.nodes[m.slide]['value']=1; assert settle(m)[-1]==3*SLOT; passed()
+m.nodes[m.slide]['value']=0; assert loop(m,ms=250)==4*SLOT; m.nodes[m.slide]['value']=1; assert settle(m)[-1]==4*SLOT; passed()  # the swipe drops the hold (fork-only)
 # Now Playing gone and opened again, they follow: the playing line.
 f,ctx=m.handler(m.win,O['EVT_DESTROY']); m.call(address=f,args=(ctx,m.event,0,0),gap=0); m.show(30); assert settle(m)[-1]==4*SLOT; passed()
 # Dark, the page in front follows at that pace too, by the whole second, reading no clock between.
