@@ -2220,7 +2220,7 @@ class CoverflowMachine(QueueMachine):
         self.returns(ret,clobber=True)
     def open(self):
         """Home with the card at index 2: centre confirms its image, whose click opens Coverflow."""
-        if self.config.get('THEME')=='1': self.slide_easing=0  # Classic's follow is set after the create, which takes linear
+        # Classic's follow, set after the create, which takes linear, is gone: its step is Minimal's (fork-only)
         view,self.imgs=home_list(self); self.img=self.imgs[2]; self.home=self.top; self.stack=[self.top]
         self.art=named(self,self.top,'img_homeart'); self.list=named(self,self.top,'list_view_home')
         assert self.call(address=home_hook[0],args=(self.top,0,0,0),gap=0)==0
@@ -4549,7 +4549,9 @@ def stream_open(m):
 def stream_shows(m):  # what the pane shows: the bitmap's name, its source and screen boxes, the caption's text and px
     art=named(m,m.top,'img_homeart'); m.letters=[]; m.calls=[]; m.draws=[]; m.image_loads=[]
     m.call(address=payload_syms['coverflow_home_clip'],args=(art,m.canvas,0,0),gap=0)
-    return m.image_loads,[d[2:4] for d in m.draws],[l['text'] for l in m.letters]
+    # the boxes in the panel's own place: the art's box is its cover's fit while it stays still (fork-only)
+    dx,dy=signed(m.get(art+O['W_X']))-O['HOME_SPLIT_W'],signed(m.get(art+O['W_Y']))
+    return m.image_loads,[(d[2],(d[3][0]+dx,d[3][1]+dy,*d[3][2:])) for d in m.draws],[l['text'] for l in m.letters]
 
 SBIN,SBROWSE,SSTATE,SPID='/mnt/mmc/.soulseek/q2-soulseek','/tmp/q2-soulseek.browse.sock','/tmp/q2-soulseek.state','/tmp/q2-soulseek'
 class SlskMachine(AppMachine): pass
