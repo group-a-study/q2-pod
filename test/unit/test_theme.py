@@ -128,11 +128,13 @@ CLASSIC_THUMB = dict(thumb=1, ticks_turn=36, ticks_album=7, fast_at=23, fast_ful
                      row_edge=160, row_width=40, row_key=72, jump_ms=700, jump_ticks=5, jump_at=32, jump_pace=140,
                      big_jump_at=75, big_jump_ms=240, enter_albums=8, slide_ms=160, fold_near=50,
                      arch_at=8, arch_full=16, arch_span=500, arch_in=100, arch_out=62, arch_tau=56)
+# Fork-only: every theme's shelf has thumb="0", the wheel a tick a cover (the user's choice); the thumb's numbers stay.
+FORK_THUMB = {**CLASSIC_THUMB, 'thumb': 0}
 
 
 CF_TODAY = {'cf.top': 13, 'cf.x1': 128, 'cf.xs': 35, 'cf.z1': 77, 'cf.zs': 0, 'cf.eye': 256, 'cf.bright1': 192,
             'cf.bright2': 128, 'cf.reflect': 46, 'cf.reflect_top': 90, 'cf.stride': 110, 'cf.radius': 12,
-            'cf.tilt': 90, 'cf.horizon': 64, 'cf.third': 1, 'cf.swing': 2, 'cf.lift': 0, 'cf.eye_turn': 0, 'cf.view_h': 220, **{f'cf.{a}': v for a, v in CLASSIC_THUMB.items()}, 'cf.name_px': 24, 'cf.artist_px': 20, 'cf.text_y': 212, 'cf.artist_y': 32, 'cf.art_persp': 100,
+            'cf.tilt': 90, 'cf.horizon': 64, 'cf.third': 1, 'cf.swing': 2, 'cf.lift': 0, 'cf.eye_turn': 0, 'cf.view_h': 220, **{f'cf.{a}': v for a, v in FORK_THUMB.items()}, 'cf.name_px': 24, 'cf.artist_px': 20, 'cf.text_y': 212, 'cf.artist_y': 32, 'cf.art_persp': 100,
             **{f'cf.land_{a}': 0 for a in ('press', 'ms', 'travel', 'out_at', 'out_ms', 'np_at', 'np_ms', 'hold', 'back_ms', 'back_at', 'back_step', 'back_out')}}
 
 
@@ -623,7 +625,7 @@ def test_coverflow_range_rejects(monkeypatch, field, value):
     ('cf.row_out', 29, 'row_out 29 puts 16 covers of the held row on the screen, past CF_WIDE 15')])
 def test_coverflow_cross_rejects(field, value, message):
     with pytest.raises(theme.ThemeError, match=message):
-        theme.validate({**theme.builtins()[0], field: value}, 't.xml')
+        theme.validate({**theme.builtins()[0], 'cf.thumb': 1, field: value}, 't.xml')  # the thumb on (fork-only: off)
 
 
 def test_coverflow_eye_turn_stays_in_range():
@@ -637,11 +639,11 @@ def test_coverflow_thumb_is_every_themes():  # the page's numbers, all retunable
     ts = theme.builtins()
     assert sorted(t['id'] for t in ts) == ['classic-light', 'classic-modern', 'minimal', 'modern']
     for t in ts:
-        assert {a: t[f'cf.{a}'] for a in CLASSIC_THUMB} == CLASSIC_THUMB, t['id']
+        assert {a: t[f'cf.{a}'] for a in FORK_THUMB} == FORK_THUMB, t['id']
 
 
 def test_coverflow_arch_needs_its_numbers():  # th_arch's divisors, and a span of an album at least
-    c = theme.builtins()[0]
+    c = {**theme.builtins()[0], 'cf.thumb': 1}  # the thumb on (fork-only: off)
     for bad in ({'cf.arch_tau': 0}, {'cf.arch_in': 0}, {'cf.arch_out': 0}, {'cf.arch_span': 99}, {'cf.arch_full': c['cf.arch_at']}):
         with pytest.raises(theme.ThemeError, match='coverflow.shelf: arch_span'):
             theme.validate({**c, **bad}, 't.xml')
@@ -672,14 +674,14 @@ def test_coverflow_land_refuses(bad, message):
 @pytest.mark.parametrize('field', ['ticks_turn', 'ticks_album', 'track', 'snap', 'spin', 'far_left', 'rate_up', 'rate_down', 'lead_ms', 'row_edge',
                                    'enter_albums', 'slide_ms'])
 def test_coverflow_thumb_needs_its_divisors(field):
-    c = next(t for t in theme.builtins() if t['id'] == 'classic-light')
+    c = {**next(t for t in theme.builtins() if t['id'] == 'classic-light'), 'cf.thumb': 1}  # the thumb on (fork-only: off)
     with pytest.raises(theme.ThemeError, match=f'coverflow.shelf: thumb needs {field}'):
         theme.validate({**c, f'cf.{field}': 0}, 't.xml')
 
 
 @pytest.mark.parametrize('lo,hi', [('fast_at', 'fast_full'), ('fast_at', 'big_jump_at'), ('lead_from', 'lead_full'), ('row_from', 'row_full')])
 def test_coverflow_thumb_ranges_run_upward(lo, hi):
-    c = next(t for t in theme.builtins() if t['id'] == 'classic-light')
+    c = {**next(t for t in theme.builtins() if t['id'] == 'classic-light'), 'cf.thumb': 1}  # the thumb on (fork-only: off)
     with pytest.raises(theme.ThemeError, match=f'coverflow.shelf: {hi} {c[f"cf.{lo}"]} must pass {lo} {c[f"cf.{lo}"]}'):
         theme.validate({**c, f'cf.{hi}': c[f'cf.{lo}']}, 't.xml')
     theme.validate({**c, 'cf.thumb': 0, f'cf.{hi}': 0}, 't.xml')  # off, they're not read
@@ -1339,8 +1341,8 @@ def test_motion_today(tmp_path):  # Minimal: the asset hint kept (0) but Cover F
 
 
 MOTION_CLASSIC_LIGHT = {**MOTION_TODAY,
-                        'motion.swap.ms': 120, 'motion.swap.easing': 0, 'motion.inplace.ms': 120, 'motion.inplace.easing': 5, 'recall_ms': 0, 'bump_px': 0,
-                        'motion.coverflow_step.ms': 81, 'motion.coverflow_step.easing': 24, 'motion.coverflow_step_fast.ms': 81, 'motion.coverflow_step_fast.easing': 24}
+                        'motion.swap.ms': 120, 'motion.swap.easing': 0, 'motion.inplace.ms': 120, 'motion.inplace.easing': 5, 'recall_ms': 0, 'bump_px': 0}
+# (fork-only: Classic's Cover Flow step is Minimal's, the wheel a tick a cover; upstream's follows its goal, 81 ms)
 SPLIT_HINT = '.motion[MOTION_COVERFLOW].hint = "split(duration=200,easing=sin_inout)",'
 
 

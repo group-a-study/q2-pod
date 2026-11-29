@@ -41,10 +41,12 @@
        back; on, after big_jump_ms at big_jump_at, a faster spin as a false start costs more, they last until the
        thumb lifts: the row comes in over enter_albums, slides from letter to letter (slide_ms) and folds out once
        within fold_near of the letter. -->
+  <!-- Fork-only: thumb="0", the wheel steps the covers a tick at a time, as before 1.6.9 (the user's choice); the numbers
+       below are kept for thumb="1". -->
   <view name="coverflow">
     <element name="shelf" eye="256" tilt="90" x1="128" xs="35" z1="77" zs="0" horizon="64" swing="2"
              arch_at="8" arch_full="16" arch_span="500" arch_in="100" arch_out="62" arch_tau="56"
-             thumb="1" ticks_turn="36" ticks_album="7" fast_at="23" fast_full="90" top_speed="20" track="30"
+             thumb="0" ticks_turn="36" ticks_album="7" fast_at="23" fast_full="90" top_speed="20" track="30"
              snap="25" spin="130" far_left="250" detent="80" hold_ms="5000" stop_ms="60" stop_left="60" rate_up="120"
              rate_down="50" back="50" dead="1" contact_ms="40" aim_snap="30" lead_from="25" lead_full="100" lead_ms="45"
              row_shift="20" row_from="100" row_full="300" row_shrink="8" row_flat="200" row_out="33" row_edge="160"
