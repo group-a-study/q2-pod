@@ -409,12 +409,14 @@ def test_playing_page_lyrics_and_info(page):
 
 def test_playing_page_swipe_area(page):
     _, n = page
-    assert n['slide_view_view'][1] == [0, ipod.NP_TOP, 375, ipod.NP_SLIDE_H + 6]
+    # fork-only: Minimal's dots under the bar, between the times (NP_DOTS_UNDER), the column down to them
+    under = ipod.NP_DOTS_UNDER - ipod.NP_TOP
+    assert n['slide_view_view'][1] == [0, ipod.NP_TOP, 375, under + 10]
     assert n['slide_view'][1] == [0, 0, 375, ipod.NP_SLIDE_H]
     dots = n['slide_indicator1']
-    assert dots[1] == [0, ipod.NP_DOTS_Y, 2, 3]
+    assert dots[1] == [0, under, 2, 3]
     assert dots[2]['style:normal:fg_color'] == '#555555' and dots[2]['style:normal:selected_fg_color'] == '#eeeeee'
-    assert dots[2]['self_layout'] == f'default(x=0,y={ipod.NP_DOTS_Y},w=100%,h=10)'
+    assert dots[2]['self_layout'] == f'default(x=0,y={under},w=100%,h=10)'
     assert dots[2]['anchor_x'] == '187px' and dots[2]['anchor_y'] == '0px'
 
 
@@ -450,8 +452,9 @@ def test_playing_page_classic_ipod():
     assert cover[0] == ipod.NP_MARGIN and cover[2:] == [ipod.NP_IPOD_ART, ipod.NP_IPOD_ART + ipod.NP_REFLECT]
     assert cover[1] > 0 and ipod.corner_x(top, 0) <= cover[0] < ipod.corner_x(top - 1, 0)
     assert n['slide_view'][1][3] == cover[1] + cover[3] <= view[3]
-    for k in ('label_lyricmsg', 'view_lrc', 'slide_indicator1'):
+    for k in ('label_lyricmsg', 'view_lrc'):
         assert n[k][1][1] == b[k][1][1] + lift, k
+    assert n['slide_indicator1'][1][1] == ipod.NP_DOTS_Y + lift  # Classic's own (fork-only: Minimal's sit under the bar)
     # the info page's rows, from the top row's end (the page's lift) to the dots, clear of the glass: each of stock's
     # labels the name, left, and a <name>_value beside it, right-aligned and ellipsized, its right edge mirroring x
     info, row = n['view_info'][3], ipod.NP_DOTS_Y // 2
