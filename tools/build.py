@@ -342,7 +342,7 @@ BOOT_HOOK = (b'    /release/bin/demo &\n', f'''    (
         # demo's stderr (docs/boot.md#apps-that-take-over-the-device): stock starts its Bluetooth and Wi-Fi helpers from demo,
         # so they inherit it and their reasons for failing land here, in RAM, instead of on the serial console;
         # emptied once a minute past 512 KB (O_APPEND keeps demo writing at its end), its tail goes in the crash
-        # log. stdout stays on the console as stock's; --dev takes both (LOG_HOOK)
+        # log. stdout stays on the console as stock's
         (while sleep 60; do n=$(wc -c 2>/dev/null </tmp/q2-demo.err); [ "${{n:-0}}" -gt 524288 ] && : >/tmp/q2-demo.err; done) &
         while :; do
             /usr/bin/q2mpris 2>>/tmp/q2-demo.err &
@@ -377,7 +377,6 @@ BOOT_HOOK = (b'    /release/bin/demo &\n', f'''    (
                 [ -f /tmp/q2-art-file ] && {{ echo "== last art"; cat /tmp/q2-art-file; }}
                 [ -f /tmp/q2-art.log ] && {{ echo "== art"; tail -n 60 /tmp/q2-art.log; }}
                 [ -f /tmp/q2-demo.err ] && {{ echo "== stderr"; tail -n 60 /tmp/q2-demo.err; }}
-                [ -f /tmp/q2-demo.log ] && {{ echo "== q2-demo.log"; tail -n 200 /tmp/q2-demo.log; }}
             }} > $c.tmp 2>&1; mv $c.tmp $c
             sync
         fi
@@ -390,30 +389,6 @@ S11LOGO = 'etc/init.d/S11logo_display_shell'
 LOGO, LOGO_LIGHT = 'release/assets/default/raw/images/xx/logo.jpg', 'release/assets/default/raw/images/xx/logo-light.jpg'
 REMOTE_HOOK = (b'/usr/bin/dbus-daemon --config-file=/etc/dbus-1/system.conf\n',
                b'/usr/bin/dbus-daemon --config-file=/etc/dbus-1/system.conf\n/usr/bin/q2remote &\n')
-# --dev only (docs/remote.md#log): demo's console output, and hciplayer's, which inherits it, in RAM, so
-# emptied once a minute past 4 MB (O_APPEND keeps demo writing at its end), in place of the release's stderr
-# file and its cap. In BOOT_HOOK's start path. The log is a link into an 8 MB tmpfs of its own, twice the trim, so a
-# flood between trims fills that and not /tmp; a failed mkdir, mount or ln leaves no link and the file is /tmp's.
-LOG_HOOK = (b'        (while sleep 60; do n=$(wc -c 2>/dev/null </tmp/q2-demo.err); [ "${n:-0}" -gt 524288 ] && : >/tmp/q2-demo.err; done) &\n'
-            b'        while :; do\n            /usr/bin/q2mpris 2>>/tmp/q2-demo.err &\n            /release/bin/demo 2>>/tmp/q2-demo.err\n',
-            b'        mkdir /tmp/q2-log && mount -t tmpfs -o size=8m q2-log /tmp/q2-log && ln -s /tmp/q2-log/demo.log /tmp/q2-demo.log\n'
-            b'        (while sleep 60; do n=$(wc -c 2>/dev/null </tmp/q2-demo.log); [ "${n:-0}" -gt 4000000 ] && : >/tmp/q2-demo.log; done) &\n'
-            b'        while :; do\n            /usr/bin/q2mpris >>/tmp/q2-demo.log 2>&1 &\n            /release/bin/demo >>/tmp/q2-demo.log 2>&1\n')
-# --dev only: the stale-press notes (navigation.c stale_note) go to /mnt/data/q2-wheel.log, which the next boot
-# appends to the card's q2-wheel.log, when the card is up, up to 256 KB. In BOOT_HOOK's start path.
-WHEEL_LOG_HOOK = (b'        # card folder .$1\'s binary $2 in demo\'s place, its log $2.log beside it\n',
-                  b'        w=/mnt/data/q2-wheel.log\n'
-                  b'        [ -f $w ] && (\n'
-                  b'            i=0\n'
-                  b"            while [ $i -lt 60 ] && ! grep -q ' /mnt/mmc ' /proc/mounts; do usleep 500000; i=$((i+1)); done\n"
-                  b"            grep -q ' /mnt/mmc ' /proc/mounts || exit\n"
-                  b'            c=/mnt/mmc/q2-wheel.log\n'
-                  b'            n=$(wc -c 2>/dev/null <$c)\n'
-                  b'            [ "${n:-0}" -lt 262144 ] || { rm -f $w; exit; }\n'
-                  # renamed first: a flush after this makes a new file for the next boot
-                  b'            mv -f $w $w.m && cat $w.m >> $c && sync && rm -f $w.m\n'
-                  b'        ) &\n'
-                  b'        # card folder .$1\'s binary $2 in demo\'s place, its log $2.log beside it\n')
 # The byte in bluealsa's AAC capability holding the 44.1 kHz bit; see docs/internals.md.
 BLUEALSA = 'usr/bin/bluealsa'
 # Its launcher: keep the A2DP transport open 5 s after hciplayer closes the PCM (a stop, a skip, a cold start), so
@@ -1495,7 +1470,7 @@ FUNCTIONS = {
  'window_manager_get_top_window': ('widget_t *', 'widget_t *'),
  'window_manager_is_animating': ('int', 'widget_t *'),
  'window_manager_get_pointer_pressed': ('int', 'widget_t *'),
- 'main_loop': ('void *', 'void'),  # +LOOP_PRESSED: the touch thread's own down flag (navigation.c stale_note)
+ 'main_loop': ('void *', 'void'),  # +LOOP_PRESSED: the touch thread's own down flag
  'widget_get_visible': ('int', 'widget_t *'),
  'widget_get_prop_bool': ('int', 'widget_t *, const char *, int'),
  'widget_get_prop_int': ('int', 'widget_t *, const char *, int'),
@@ -2093,7 +2068,7 @@ def stock_header(context, ranges, themes, dev=0, repo=REPO):
     # About: the stock firmware's version on its own row, and this build's on the CFW. Version row.
     header += [f'#define STOCK_VERSION "{STOCK_VERSION}"', f'#define Q2POD_VERSION "{VERSION}{f" dev {dev}" if dev else f" beta {BETA}" if BETA else ""}"',
                f'#define Q2POD_TAG "{"" if dev else VERSION}"',  # netupdate.c: the release tag, none when --dev
-               f'#define Q2POD_DEV {1 if dev else 0}',  # navigation.c stale_note
+               f'#define Q2POD_DEV {1 if dev else 0}',  # no code reads it: no build logs (fork-only)
                f'#define Q2POD_REPO "{repo}"',  # netupdate.c: the repo whose latest release it fetches
                f'#define Q2POD_UA "Q2Pod/{VERSION} (https://github.com/DiamondBond/q2-pod)"']  # onlinematch.c, as MusicBrainz asks
     header.append(f'#define THEME_N {len(themes)}')  # theme_engine.c setting_counts[]
@@ -2480,9 +2455,8 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
     s90play = cat(S90PLAY)
     check(s90play.count(BOOT_HOOK[0]) == 1 and s90play.count(REMOTE_HOOK[0]) == 1, 'Unexpected S90play')
     s90play = s90play.replace(*BOOT_HOOK)
-    check(s90play.count(LOG_HOOK[0]) == 1, 'Unexpected demo loop')
-    check(s90play.count(WHEEL_LOG_HOOK[0]) == 1, 'Unexpected card path')
-    (out/'S90play').write_bytes(s90play.replace(*REMOTE_HOOK).replace(*LOG_HOOK).replace(*WHEEL_LOG_HOOK) if dev else s90play)
+    # --dev builds keep demo's output where a release build has it, and no wheel log: no build logs (fork-only)
+    (out/'S90play').write_bytes(s90play.replace(*REMOTE_HOOK) if dev else s90play)
     (out/'config.ini').write_bytes(default_config(cat(DEFAULT_CONFIG)))
     s11logo = cat(S11LOGO)
     check(s11logo.count(LOGO_HOOK[0]) == 1, 'Unexpected S11logo_display_shell')
