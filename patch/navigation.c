@@ -9746,27 +9746,37 @@ static const unsigned char *table_text(int i) {
     return r ? (const unsigned char *)P(r, ll.field) : (const unsigned char *)0;
 }
 
-/* The letter row i sorts under, 0 for a row without text. */
-static unsigned row_initial(menu_t *m, int i) {
+/* The letters row i sorts under, as read without articles (out[0]) and past one (out[1]); 0 for a
+ * row without text. One read of the row serves both. */
+static void row_initials(menu_t *m, int i, unsigned out[2]) {
     unsigned c[8], k = 0;
+    out[0] = out[1] = 0;
     if (m->kind == 1) {
         int j = i < m->n && m->id[i] == i ? i : index_of(m, i); /* a row list's ids are its order */
         const unsigned *s = j < 0 ? (const unsigned *)0 : row_text(m->at[j], ll.slot);
-        if (!s) return 0;
+        if (!s) return;
         while (*s == ' ') ++s;
         for (; k < 7 && s[k]; ++k) c[k] = s[k];
     } else {
         const unsigned char *s = table_text(i);
-        if (!s) return 0;
+        if (!s) return;
         while (*s == ' ') ++s;
         while (k < 7 && *s) c[k++] = utf8_next(&s);
     }
-    if (!k) return 0;
+    if (!k) return;
     char head[8];
     for (unsigned j = 0; j < k; ++j) head[j] = (char)(c[j] < 128 ? c[j] : 127);
     head[k] = 0;
-    unsigned skip = ll.art ? article(head) : 0;
-    return initial_class(latin_base(c[skip < k ? skip : 0]));
+    unsigned skip = article(head);
+    out[0] = initial_class(latin_base(c[0]));
+    out[1] = skip < k ? initial_class(latin_base(c[skip])) : out[0];
+}
+
+/* The letter row i sorts under as ll reads it (ll.art), 0 for a row without text. */
+static unsigned row_initial(menu_t *m, int i) {
+    unsigned c[2];
+    row_initials(m, i, c);
+    return c[ll.art ? 1 : 0];
 }
 
 /* A table's records: the showlist's or Playlists' field (and the rows ahead of them) whose text
@@ -9806,18 +9816,20 @@ static int table_source(menu_t *m) {
 
 /* How often m's letters step back over LETTER_SAMPLES rows spread across it, as ll reads them;
  * *seen the rows with a letter, *changes how often the letter changes. */
-static int descents(menu_t *m, int *seen, int *changes) {
-    unsigned last = 0;
-    int back = 0, step = m->rows > LETTER_SAMPLES ? m->rows / LETTER_SAMPLES : 1;
-    *seen = *changes = 0;
+static void descents(menu_t *m, int back[2], int seen[2], int changes[2]) {
+    unsigned last[2] = { 0, 0 };
+    int step = m->rows > LETTER_SAMPLES ? m->rows / LETTER_SAMPLES : 1;
+    back[0] = back[1] = seen[0] = seen[1] = changes[0] = changes[1] = 0;
     for (int i = 0; i < m->rows; i += step) {
-        unsigned c = row_initial(m, i);
-        if (!c) continue;
-        c = c == '#' ? 1 : c;
-        if ((*seen)++ && c != last) ++*changes, back += c < last;
-        last = c;
+        unsigned c[2];
+        row_initials(m, i, c);
+        for (int a = 0; a < 2; ++a) { /* without articles, and past them */
+            if (!c[a]) continue;
+            unsigned x = c[a] == '#' ? 1 : c[a];
+            if (seen[a]++ && x != last[a]) ++changes[a], back[a] += x < last[a];
+            last[a] = x;
+        }
     }
-    return back;
 }
 
 /* Whether m reads in name order, past articles or not, by its rows' first text or second (a row
@@ -9827,16 +9839,15 @@ static int descents(menu_t *m, int *seen, int *changes) {
  * back once). ll keeps the reading. */
 static int name_order(menu_t *m) {
     int best = -1, most = 0, art = 0, slot = ll.slot, n = 0;
-    for (int sl = 0; sl <= (m->kind == 1); ++sl)
-        for (int a = 1; a >= 0; --a) {
-            int seen, changes;
-            if (m->kind == 1) ll.slot = sl;
-            ll.art = a;
-            int back = descents(m, &seen, &changes);
-            if (seen >= 2 && changes &&
-                (best < 0 || back < best || (back == best && changes > most)))
-                best = back, most = changes, art = a, n = seen, slot = ll.slot;
-        }
+    for (int sl = 0; sl <= (m->kind == 1); ++sl) {
+        int back[2], seen[2], changes[2];
+        if (m->kind == 1) ll.slot = sl;
+        descents(m, back, seen, changes); /* one read of the rows for both readings */
+        for (int a = 1; a >= 0; --a)
+            if (seen[a] >= 2 && changes[a] &&
+                (best < 0 || back[a] < best || (back[a] == best && changes[a] > most)))
+                best = back[a], most = changes[a], art = a, n = seen[a], slot = ll.slot;
+    }
     ll.art = art, ll.slot = slot;
     return best >= 0 && (best <= LETTER_DESCENTS || 10 * best <= n);
 }
