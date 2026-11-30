@@ -902,6 +902,38 @@ int rockbox_available(void); /* theme_engine.c: a regular Rockbox binary on the 
 int page_keyup(void *ctx, event_t *event); /* navigation.c: Return leaves a payload page */
 int ringnav_localclass(int cls);           /* navigation.c: load_localclass_list's hook */
 int shelf_open(void *ctx, event_t *event); /* netupdate.c: Library's App Store page */
+/* netupdate.c's App Store: the build's own apps (SH_EXTRA), the list's and then the card's own
+ * (custom_sources). ponytail: a fixed table, 224 bytes an app in shelf_apps and again in sh.next;
+ * past 64 the card's lines go first, then the list's last, with nothing said. Raise it as the list
+ * nears it (fork-only: 64, upstream's 48, as this fork's builds list more). */
+#define SH_MAX 64
+enum { SH_OK, SH_NET, SH_SPACE, SH_CARD, SH_MISSING, SH_BAD, SH_CANCELLED, SH_BUSY };
+/* repo: its GitHub owner/name; id: the repo's name less "q2-", for the card folder .<id>, the tag
+ * and file list; keep: unzip -x patterns an update never writes (the user's); bin: the app's
+ * binary, present without a tag file meaning a manual install, and moved after every other file:
+ * a card app is there once its binary is. dropped: gone from the list but installed, so it can only
+ * be removed. game: listed under [Games], so on the App Store's Games tab. */
+typedef struct {
+    char name[32], id[16], repo[80], dir[17], bin[40], latest[32], dropped, game;
+    const char *keep;
+} shelf_app;
+int shelf_sources(const char *text, shelf_app *out, int max);
+/* Fork-only, the user's: Add an App, the App Store's last row on its Apps tab (shelf_phone.c). The
+ * repos it adds from a phone, as sources.list's lines, which the App Store reads after
+ * custom-sources.list's. shelf_known: the list as the page would show it (SH_MAX apps into out),
+ * from the card's files; shelf_lookup: a repo's latest release checked, as an install's: SH_OK with
+ * its tag and zip's size, else why not (xfer: a cancel flag, a percentage); shelf_reload: the
+ * page's list read again after SH_MINE changed, 0 while a job holds it. phone_open: the row's
+ * press, the page served while the QR page (addon_qr_page) shows its address; phone_running:
+ * whether the server runs (it keeps Wi-Fi on). qr_hex (qr.c): data's QR code as addon.c's page
+ * reads it. */
+#define SH_MINE PEQ_ROOT "/mnt/mmc/.q2/my-sources.list"
+int shelf_known(shelf_app *out);
+int shelf_lookup(const char *repo, char *tag, unsigned tn, unsigned *size, volatile int *xfer);
+int shelf_reload(void);
+int phone_open(void), phone_running(void);
+int addon_qr_page(const char *state, const char *title, void (*done)(void)); /* addon.c */
+int qr_hex(const char *data, unsigned n, int mask, char *hex, unsigned hn);
 void shelf_tab(int tab); /* netupdate.c: the App Store's open tab, 0 Apps, 1 Games */
 /* app_store.c: the App Store's tabs (Era's too) and rows, drawn in ringnav_paint (store_paint);
  * Previous and Next switch the tabs (store_tabs_key) */

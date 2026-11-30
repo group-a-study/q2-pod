@@ -3197,6 +3197,7 @@ static struct {
     int size;
     char *hex;  /* the code's rows, QR_HEX bytes calloc'd with the page */
     void *pinl; /* the PIN's caption, hidden with no PIN: a sign-in approved elsewhere has none */
+    void (*done)(void); /* addon_qr_page's (fork-only): told when the page closes */
 } qp __attribute__((section(".scratch")));
 
 static void set(widget_t *w, const char *s) {
@@ -3268,10 +3269,12 @@ static int qr_leave(const void *unused) {
 static int qr_keyup(void *ctx, event_t *event) { return return_key(event, &qp.leave, qr_leave); }
 
 static int qr_closed(void *ctx, event_t *event) {
+    void (*done)(void) = qp.done;
     stop_timer(&qp.timer);
     stop_timer(&qp.leave);
     free(qp.hex);
     memset(&qp, 0, sizeof qp);
+    if (done) done();
     return 0;
 }
 
@@ -3350,6 +3353,15 @@ static void qr_open(const char *state, const char *title) {
     qp.seen = 0; /* nothing read yet: no read hashes to 0 but by chance, and then only once */
     qr_refresh();
     qp.timer = timer_add(qr_tick, 0, 1000);
+}
+
+/* Fork-only: the QR page for a server of the firmware's own (shelf_phone.c's Add an App) on its
+ * status file state, title above; done when it closes. 0 when it can't open. */
+int addon_qr_page(const char *state, const char *title, void (*done)(void)) {
+    qr_open(state, title);
+    if (!qp.page) return 0;
+    qp.done = done;
+    return 1;
 }
 
 /* ringnav_paint, every widget after stock painted it: a progress row's bar, a flat rectangle filled

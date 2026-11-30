@@ -1240,6 +1240,9 @@ EXTRA_SOURCES = 'etc/q2-extra-sources.list'
 # --no-store-games (fork-only): there, netupdate.c lists no games, the fetched list's or the card's, and the App Store
 # has no tabs unless an installed game is still to remove. Empty.
 NO_STORE_GAMES = 'etc/q2-store-no-games'
+# Fork-only, the user's must-have: every build has it, so the App Store has Add an App (netupdate.c SH_ADD,
+# shelf_phone.c); test/fw's App Store without it is upstream's
+ADD_AN_APP = 'etc/q2-add-an-app'
 FONT_NOTICES = ('LiberationSans-OFL.txt', 'GUST-FONT-LICENSE.txt', 'README-classic-light.txt', 'Inter-OFL.txt')
 # The lyrics page (patch/lyrics.c, fork-only) draws Latin lines in Inter Display ExtraBold (OFL, assets/fonts/Inter-OFL.txt),
 # subset to the characters lyrics.c's ly_inter accepts; AWTK loads it by name ("lyric") on first use.
@@ -2557,6 +2560,7 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False, extra_app
                                LYRIC_FONT: (FONT, (ROOT/'assets/fonts/lyric.ttf').read_bytes()),
                                **({EXTRA_SOURCES: ('etc/hosts', ''.join(line + '\n' for line in extra_apps).encode())} if extra_apps else {}),
                                **({NO_STORE_GAMES: ('etc/hosts', b'')} if not store_games else {}),
+                               ADD_AN_APP: ('etc/hosts', b''),
                                **{'release/assets/default/raw/fonts/' + n: ('etc/hosts', (ROOT/'assets/fonts'/n).read_bytes()) for n in FONT_NOTICES},
                                **({REMOTE: (HELPER_LIKE, compile_helper(out, cat, 'remote', 'q2remote', HELPER_LIBS[:1]))} if dev else {})}.items():
         stock = need(inode(p, like.encode()), f'Missing stock inode for {path}')

@@ -580,7 +580,7 @@ def validate_assets(directory):
     assert all(c in lyric.getBestCmap() for c in inter)
     assert read('rootfs.squashfs', LYRIC_FONT) == (ROOT/'assets/fonts/lyric.ttf').read_bytes()
     # fork-only: --extra-app's lines and --no-store-games in the rootfs, as the manifest records them, or no file
-    from build import EXTRA_SOURCES, NO_STORE_GAMES
+    from build import ADD_AN_APP, EXTRA_SOURCES, NO_STORE_GAMES
     def present(path):
         return subprocess.run(['unsquashfs', '-cat', str(directory/'rootfs.squashfs'), path],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
@@ -588,6 +588,7 @@ def validate_assets(directory):
     assert (read('rootfs.squashfs', EXTRA_SOURCES) == ''.join(line + '\n' for line in extra).encode()) if extra else not present(EXTRA_SOURCES)
     assert present(NO_STORE_GAMES) != manifest.get('store_games', True)
     if not manifest.get('store_games', True): assert read('rootfs.squashfs', NO_STORE_GAMES) == b''
+    assert read('rootfs.squashfs', ADD_AN_APP) == b''  # fork-only: Add an App in every build
     for name in FONT_NOTICES:
         assert read('rootfs.squashfs', 'release/assets/default/raw/fonts/' + name) == (ROOT/'assets/fonts'/name).read_bytes()
     # Centred Now Playing's page is English, as the iPod page is (english_ui)

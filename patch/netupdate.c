@@ -23,22 +23,8 @@ const char *netupdate_tag(const char *location) {
 #define SH_DIR CARD "/.q2"
 #define STAGING SH_DIR "/staging"
 #define SH_CAP (1u << 30) /* the most an install may unpack */
-/* The App Store's apps, the build's own (SH_EXTRA), the list's and then the card's own
- * (custom_sources). ponytail: a fixed table, 224 bytes an app in shelf_apps and again in sh.next;
- * past 64 the card's lines go first, then the list's last, with nothing said. Raise it as the list
- * nears it (fork-only: 64, upstream's 48, as this fork's builds list more). */
-#define SH_MAX 64
-
-enum { SH_OK, SH_NET, SH_SPACE, SH_CARD, SH_MISSING, SH_BAD, SH_CANCELLED, SH_BUSY };
-/* repo: its GitHub owner/name; id: the repo's name less "q2-", for the card folder .<id>, the tag
- * and file list; keep: unzip -x patterns an update never writes (the user's); bin: the app's
- * binary, present without a tag file meaning a manual install, and moved after every other file:
- * a card app is there once its binary is. dropped: gone from the list but installed, so it can only
- * be removed. game: listed under [Games], so on the App Store's Games tab. */
-typedef struct {
-    char name[32], id[16], repo[80], dir[17], bin[40], latest[32], dropped, game;
-    const char *keep;
-} shelf_app;
+/* SH_MAX, the SH_* results and shelf_app: peq.h's (fork-only: Add an App, shelf_phone.c, reads
+ * them too) */
 extern shelf_app shelf_apps[SH_MAX]; /* global: test/fw reads both by name */
 extern int shelf_n;
 shelf_app shelf_apps[SH_MAX];
@@ -782,32 +768,37 @@ void netupdate_poll(void) {
  * wait their turn (sh.wait). Leaving the page leaves them running; their progress shows when the
  * page opens again. */
 #define SH_JSON "/tmp/q2-shelf.json"
-#define SH_LIST SH_DIR "/sources.list" /* the last list fetched, for the page offline */
+#define SH_LOOKUP_JSON "/tmp/q2-shelf-phone.json" /* shelf_lookup's, beside a job's (fork-only) */
+#define SH_LIST SH_DIR "/sources.list"            /* the last list fetched, for the page offline */
 #define SH_LIST_URL "https://raw.githubusercontent.com/DiamondBond/q2-pod/main/sources.list"
 #define SH_CUSTOM SH_DIR "/custom-sources.list" /* the user's own, never fetched or copied */
 /* the build's own (tools/build.py --extra-app, EXTRA_SOURCES; fork-only), in the rootfs */
 #define SH_EXTRA PEQ_ROOT "/etc/q2-extra-sources.list"
-/* the lines older test builds' Add an App wrote from a phone (fork-only): read as SH_CUSTOM's */
-#define SH_MINE SH_DIR "/my-sources.list"
+/* SH_MINE (peq.h): the lines Add an App writes from a phone (fork-only, shelf_phone.c), read as
+ * SH_CUSTOM's after them */
 /* there when the build lists no games (tools/build.py --no-store-games; fork-only) */
 #define SH_NO_GAMES PEQ_ROOT "/etc/q2-store-no-games"
+/* there in every build (tools/build.py ADD_AN_APP; fork-only): the Apps tab ends with Add an App.
+ * test/fw's App Store, without it, is upstream's */
+#define SH_ADD PEQ_ROOT "/etc/q2-add-an-app"
 #define SH_STALE_MS (10 * 60 * 1000ull)
 #define SH_RECHECK_MS (60 * 1000ull) /* Check for Updates' least gap: a request per app */
 #define SH_LOST 2 /* apps in a row with no answer from GitHub: a check ends there */
 enum { JOB_CHECK = 1, JOB_INSTALL, JOB_REMOVE, JOB_ERASE };
 enum { ST_INSTALL, ST_UPDATE, ST_INSTALLED };
-/* map's rows that are no app: Check for Updates, the first, and Update All under it */
-enum { ROW_CHECK = SH_MAX, ROW_ALL };
+/* map's rows that are no app: Check for Updates, the first, Update All under it, and (fork-only)
+ * Add an App, the Apps tab's last */
+enum { ROW_CHECK = SH_MAX, ROW_ALL, ROW_ADD };
 
 static struct {
     unsigned long thread;
     volatile int running, cancel, percent, stage, result; /* cancel, percent: progress()'s pair */
-    int job, app, armed, rows, n, map[SH_MAX + 2];        /* map: a row's app or ROW_CHECK/ALL */
-    int manual;                                           /* the check is Check for Updates' */
-    unsigned need;                                        /* SH_SPACE's MB */
-    unsigned long long checked;                           /* boot_ms of the last whole check */
+    int job, app, armed, rows, n, map[SH_MAX + 3]; /* map: a row's app or ROW_CHECK/ALL/ADD */
+    int manual;                                    /* the check is Check for Updates' */
+    unsigned need;                                 /* SH_SPACE's MB */
+    unsigned long long checked;                    /* boot_ms of the last whole check */
     shelf_app next[SH_MAX]; /* the check's list (n apps), the page's once the check ends */
-    widget_t *page, *row[SH_MAX + 2];
+    widget_t *page, *row[SH_MAX + 3];
     int tab;                      /* the open tab: 0 Apps, 1 Games; kept while the Q2 is on */
     widget_t *strip;              /* the tabs (app_store.c store_tabs) */
     int clicks;                   /* sh_click's running, which a job's end waits for (sh_wait) */
@@ -1131,6 +1122,8 @@ static void sh_text(int r) {
     else if (i == ROW_CHECK)
         snprintf(s, sizeof s, min < 60 ? tr("Checked %u min ago") : tr("Checked %u h ago"),
                  min < 60 ? min : min / 60);
+    else if (i == ROW_ADD) /* fork-only */
+        t = tr("From its GitHub link, on your phone");
     else if (!app) /* Update All */
         snprintf(s, sizeof s, sh.updates == 1 ? tr("%d update") : tr("%d updates"), sh.updates);
     else if (busy && sh.cancel)
@@ -1331,7 +1324,9 @@ static int sh_click(void *ctx, event_t *event) {
     ++sh.clicks; /* a count: a held press (sh_held) can run inside another's toast */
     sh.armed = 0;
     if (!sh.job) sh.queued = 0; /* a press of its own: the apps still to install are not wanted */
-    if (i == ROW_CHECK && sh.job == JOB_CHECK) {
+    if (i == ROW_ADD) { /* fork-only, any time: what it adds joins the list once no job holds it */
+        if (need_link(sh_held, (void *)(long)i)) phone_open();
+    } else if (i == ROW_CHECK && sh.job == JOB_CHECK) {
         sh.manual = 1; /* checking already, the opening check maybe: its end answers the press */
     } else if (sh.job == JOB_CHECK) { /* needs no answer: stopped, so the next press acts */
         sh.cancel = 1;
@@ -1375,10 +1370,11 @@ static int sh_closed(void *ctx, event_t *event) {
 static const char *const sh_tabs[2] = { N_("Apps"), N_("Games") };
 
 /* The rows: Check for Updates, Update All while an app on either tab offers Update, then the open
- * tab's apps (sh_shown) in the list's order; built again when a job's end or the tab changes which.
+ * tab's apps (sh_shown) in the list's order, then (fork-only) Add an App on the Apps tab; built
+ * again when a job's end or the tab changes which.
  * The tabs' badges and Update All's count are counted here too: only a job's end changes them. */
 static void sh_rows(void) {
-    int map[SH_MAX + 2] = { ROW_CHECK }, n = 1, updates[2] = { 0, 0 }, games = 0;
+    int map[SH_MAX + 3] = { ROW_CHECK }, n = 1, updates[2] = { 0, 0 }, games = 0;
     for (int i = 0; i < shelf_n; ++i)
         updates[(int)apps[i].game] += sh_updatable(i), games |= apps[i].game && sh_shown(i);
     /* fork-only: a build that lists no games has no tabs, unless an installed one is still to
@@ -1388,6 +1384,7 @@ static void sh_rows(void) {
     if ((sh.updates = updates[0] + updates[1])) map[n++] = ROW_ALL;
     for (int i = 0; i < shelf_n; ++i)
         if (sh_shown(i) && apps[i].game == sh.tab) map[n++] = i;
+    if (!sh.tab && file_mode(SH_ADD)) map[n++] = ROW_ADD;
     if (sh.page && (n != sh.rows || memcmp(map, sh.map, sizeof map))) {
         memcpy(sh.map, map, sizeof map);
         sh.rows = 0;
@@ -1399,6 +1396,7 @@ static void sh_rows(void) {
             sh.row[r] = page_row_detail(view, r,
                                         i == ROW_CHECK ? tr("Check for Updates")
                                         : i == ROW_ALL ? tr("Update All")
+                                        : i == ROW_ADD ? tr("Add an App")
                                                        : apps[i].name,
                                         theme()->sep[0].n ? " " : "", sh_click);
         }
@@ -1459,7 +1457,66 @@ int shelf_open(void *ctx, event_t *event) {
     return 0;
 }
 
-/* Smart Wi-Fi (smart_wifi.c smart_needed): Network Update's download or an Apps job keeps the radio
- * on. */
-int netupdate_busy(void) { return nu.state == NU_RUNNING || sh.job; }
+/* Fork-only, Add an App's (shelf_phone.c, peq.h): the list as the page would show it, from the
+ * card's files alone (the phone page's thread reads it). */
+int shelf_known(shelf_app *out) {
+    unsigned n = 0;
+    int own;
+    char *list = read_all(SH_LIST, 1u << 16, &n);
+    int k = custom_sources(list, out, &own);
+    free(list);
+    return k;
+}
+
+/* Fork-only: repo's latest release, as install's (release): SH_OK with its tag and its zip's size;
+ * SH_MISSING with none (or no such repo), SH_BAD with no zip in it, SH_BUSY, SH_NET or
+ * SH_CANCELLED. xfer: fetch's cancel flag and percentage. */
+int shelf_lookup(const char *repo, char *tag, unsigned tn, unsigned *size, volatile int *xfer) {
+    char api[160], url[256];
+    long code = 0;
+    snprintf(api, sizeof api, "https://api.github.com/repos/%s/releases/latest", repo);
+    char *json = get_by(api, &code, SH_LOOKUP_JSON, xfer);
+    int r = xfer[0]                                               ? SH_CANCELLED
+            : code == 404                                         ? SH_MISSING
+            : code == 403 || code == 429                          ? SH_BUSY
+            : !json                                               ? SH_NET
+            : shelf_release(json, tag, tn, url, sizeof url, size) ? SH_OK
+                                                                  : SH_BAD;
+    free(json);
+    return r;
+}
+
+/* Fork-only: the page's list again after Add an App changed SH_MINE, as the card's files give it
+ * (custom_sources), each app keeping the latest release known for it from the same repo; the rows
+ * built again. 0, changing nothing, while a job runs (its app is a row of the list). */
+int shelf_reload(void) {
+    unsigned n = 0;
+    int own;
+    if (sh.job) return 0;
+    char *list = read_all(SH_LIST, 1u << 16, &n);
+    int k = custom_sources(list, sh.next, &own);
+    free(list);
+    if (!k) return 1; /* no list on the card: the page's own stands */
+    for (int j = 0; j < k; ++j) {
+        int i = sh_find(sh.next[j].id);
+        if (i >= 0 && !strcmp(apps[i].repo, sh.next[j].repo))
+            memcpy(sh.next[j].latest, apps[i].latest, sizeof sh.next[j].latest);
+    }
+    /* one gone from the list but installed stays, removable, as a check keeps it */
+    for (int i = 0; i < shelf_n && k < SH_MAX; ++i) {
+        char path[96];
+        int listed = 0;
+        for (int j = 0; j < k; ++j) listed |= !strcmp(sh.next[j].id, apps[i].id);
+        app_file(path, sizeof path, i, ".tag");
+        if (!listed && file_mode(path))
+            sh.next[k] = apps[i], sh.next[k].dropped = 1, *sh.next[k++].latest = 0;
+    }
+    memcpy(apps, sh.next, sizeof apps), shelf_n = k, sh.rows = -1, sh.waiting = 0;
+    sh_rows();
+    return 1;
+}
+
+/* Smart Wi-Fi (smart_wifi.c smart_needed): Network Update's download, an Apps job or (fork-only)
+ * Add an App's page keeps the radio on. */
+int netupdate_busy(void) { return nu.state == NU_RUNNING || sh.job || phone_running(); }
 #endif
