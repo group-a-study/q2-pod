@@ -1185,6 +1185,32 @@ def validate_assets(directory):
                 assert n[1][3] == value[1][3] >= px and ink(table[key].decode(), px) <= n[1][2] and value[1][0] == n[1][0] + n[1][2], (g.name, table[key])
                 assert min(n[1][0], 375 - value[1][0] - value[1][2]) >= corner_x(dy + n[1][1], n[1][3]), (g.name, table[key])
             assert len(info) == 18 and info[8][1][1] + info[8][1][3] <= page['slide_indicator1'][1][1], g.name
+            # Fork-only, the user's: the icon row's glyphs NP_IPOD_ICON_GAP apart, ink to ink, as the firmware's own bitmaps
+            # draw centred in their frames (AirPlay's, airplay.c's: order's size, as far left of it as favourite's frame is
+            # right), AirPlay's NP_IPOD_AIR_RIGHT right of dev74's, NP_IPOD_ICON left of Minimal's order's centre; the row where
+            # Minimal's would sit NP_IPOD_ROW_UP higher on the screen; the dots at NP_IPOD_DOTS, under the bar's reflection,
+            # the slider over the column for touches
+            from ipod import NP_IPOD_AIR_RIGHT, NP_IPOD_ICON, NP_IPOD_ICON_GAP, NP_IPOD_FAV_W, NP_IPOD_ROW_UP
+            album = page['view_album'][3]
+            mode, fav = [n[1] for n in album if n[2]['name'] in ('img_playmode', 'img_fav')]
+            col = page['slide_view_view'][1]
+            assert mode[2] == NP_IPOD_ICON and fav[2] == NP_IPOD_FAV_W and mode[3] == fav[3] == 50, g.name
+            air = [2 * mode[0] - fav[0], mode[1], mode[2], mode[3]]
+            assert air[0] + air[2] // 2 == 247 + 25 - NP_IPOD_ICON + NP_IPOD_AIR_RIGHT and fav[0] + fav[2] <= 375, (g.name, air, fav)
+            def glyph_ink(box, image):  # the glyph's first and last inked columns on the screen, drawn centred in box
+                png = read('rootfs.squashfs', 'release/assets/default/raw/images/xx/' + image + '.png')
+                w, h = png_header(png)[:2]
+                px = imagemagick('png:-', '-depth', '8', 'rgba:-', data=png)
+                cols = [x for x in range(w) if any(px[4 * (y * w + x) + 3] > 50 for y in range(h))]
+                return box[0] + (box[2] - w) // 2 + cols[0], box[0] + (box[2] - w) // 2 + cols[-1]
+            (a0, a1), (m0, m1), (f0, f1) = glyph_ink(air, 'airplay'), glyph_ink(mode, 'play_order'), glyph_ink(fav, 'play_fav')
+            assert [m0 - a1 - 1, f0 - m1 - 1] == [NP_IPOD_ICON_GAP] * 2, (g.name, a0, a1, m0, m1, f0, f1)
+            assert glyph_ink(air, 'airplay_on') == (a0, a1), g.name  # lit, the same glyph in the heart's red
+            assert g.bar + col[1] + mode[1] == SET0.bar + NP_TOP + 133 - NP_IPOD_ROW_UP, (g.name, mode)
+            assert [fav[0], col[1] + fav[1]] == [inc('NP_IPOD_FAV_X'), inc('NP_IPOD_FAV_Y')], g.name
+            dots = page['slide_indicator1'][1]
+            assert col[1] + dots[1] == inc('NP_IPOD_DOTS') and inc('NP_IPOD_BAR_Y') + inc('NP_BAR_IPOD') + inc('SCRUB_REFLECT_ROWS') <= inc('NP_IPOD_DOTS'), g.name
+            assert col[1] + col[3] == inc('NP_IPOD_DOTS') + 10 <= 320 - g.bar, g.name
     payload_symbols = symbols(directory/'patch.elf')
     for address in [AUDIT['immediates'][0]['sites'][0][0], '0x532d3c', '0x534cf8', '0x4b5874', AUDIT['row_layout_calls']['sites'][0][0],
                     hex(inc('LIST_VIEW_LAYOUT_SLOT'))]:

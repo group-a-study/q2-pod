@@ -4499,7 +4499,8 @@ int stream_ipod(widget_t *art, widget_t *const text[4], widget_t *elapsed, widge
         widget_set_sensitive(bar, 0);
     }
     widget_move_resize(bar, NP_IPOD_BAR_X, NP_IPOD_BAR_Y, bw, NP_BAR_IPOD + SCRUB_REFLECT_ROWS);
-    if (heart) widget_move_resize(heart, NP_IPOD_FAV_X, NP_IPOD_FAV_Y, 50, 50); /* local NP's */
+    if (heart)
+        widget_move_resize(heart, NP_IPOD_FAV_X, NP_IPOD_FAV_Y, NP_IPOD_FAV_W, 50); /* local NP's */
     return 1;
 }
 
@@ -4580,6 +4581,7 @@ int ringnav_playing(widget_t *win, void *ctx) {
     np_fit_due((void *)0);
     np_sync(win);
     visualizer_attach(win);
+    if (st.np_pos) airplay_button(win); /* fork-only: the iPod page's (Centred's has no row) */
     return result;
 }
 

@@ -153,6 +153,14 @@ HOME_LIST_W = 375
 NP_TOP = 40
 NP_ICON = 50                     # the stock 50px control icons, centred in the top row
 NP_ICON_PAD = inc('NP_ICON_PAD')  # play_fav/play_order: 28px, centred, glyph ends 4px above
+# Fork-only, the user's: Classic's icon row (AirPlay, order, favourite) NP_IPOD_ROW_UP above where Minimal's sits on
+# the screen, its glyphs NP_IPOD_ICON_GAP apart, ink to ink, AirPlay NP_IPOD_AIR_RIGHT right of where dev74 had it
+# (patch/offsets.inc NP_IPOD_MODE_X)
+NP_IPOD_ROW_UP = 16
+NP_IPOD_ICON_GAP = 25
+NP_IPOD_AIR_RIGHT = 3
+NP_IPOD_ICON = inc('NP_IPOD_ICON')
+NP_IPOD_FAV_W = inc('NP_IPOD_FAV_W')
 NP_MARGIN = 16
 NP_TEXT_W = 165
 NP_TITLE_PX = inc('NP_TITLE_PX')  # the title over the NP_META_PX artist and album, as Apple's hierarchy
@@ -161,6 +169,7 @@ NP_ART = 375 - 2 * NP_MARGIN - 12 - NP_TEXT_W
 NP_SLIDE_H = 186                 # the swipeable art, lyrics and info pages; the dots sit below
 NP_DOTS_Y = NP_SLIDE_H - 4       # above the seek bar's NP_TOUCH target
 NP_DOTS_UNDER = 270              # fork-only: Minimal's dots under the bar, between the times, as Centred's (stock's 270)
+NP_IPOD_DOTS = inc('NP_IPOD_DOTS')  # fork-only: Classic's under its bar's reflection
 # The art's gap below to the dots matches its gap above to "3 of 12"'s 16px text.
 NP_ART_Y = (NP_DOTS_Y - NP_ART - (NP_TOP - 16) // 2) // 2
 NP_TOUCH = 44
@@ -646,12 +655,20 @@ def playing_page(root, g=SET0):
     text_w = 375 - NP_MARGIN - text_x
     # Favourite centres beneath More; leave 6px between its target and shuffle/order. The row ends
     # with the art, clear of the dots: the 28px glyphs, centred, end 15px above their frame's bottom.
-    icons_y = art_y + art - NP_ICON + NP_ICON_PAD
-    fav_x = named['img_more'][1][0]
-    for name, x in (('img_playmode', fav_x - NP_ICON - 6), ('img_fav', fav_x)):
+    # Fork-only, Classic's: the row where Minimal's would sit NP_IPOD_ROW_UP higher on the screen, whatever
+    # Classic's own art and bar, its glyphs NP_IPOD_ICON_GAP apart (patch/offsets.inc NP_IPOD_MODE_X; AirPlay's
+    # frame, airplay.c's, as far left of order's as favourite's is right).
+    text_icons_y = art_y + art - NP_ICON + NP_ICON_PAD
+    icons_y = text_icons_y
+    fav = named['img_more'][1][0]
+    row = [(fav - NP_ICON - 6, NP_ICON), (fav, NP_ICON)]
+    if g.np_ipod:
+        row = [(inc('NP_IPOD_MODE_X'), NP_IPOD_ICON), (inc('NP_IPOD_FAV_X'), NP_IPOD_FAV_W)]
+        icons_y = SET0.bar + NP_TOP + NP_ART_Y + NP_ART - NP_ICON + NP_ICON_PAD - NP_IPOD_ROW_UP - g.bar - (NP_TOP - lift)
+    for name, (x, w) in zip(('img_playmode', 'img_fav'), row):
         buttons[3].remove(named[name])
-        named[name][1] = [x, icons_y, NP_ICON, NP_ICON]
-    top = art_y + (icons_y - NP_ICON_PAD - art_y - (28 + 6 + 22 + 6 + 22 + g.np_ipod * (6 + 20))) // 2
+        named[name][1] = [x, icons_y, w, NP_ICON]
+    top = art_y + (text_icons_y - NP_ICON_PAD - art_y - (28 + 6 + 22 + 6 + 22 + g.np_ipod * (6 + 20))) // 2
     if g.np_ipod:  # the text starts under More, "3 of 12" under the album
         top = max(top, lift - 2)
         pos[1] = [text_x + 2, top + 90, text_w - 2, 20]  # a label, drawn from its edge: the hscroll_labels above keep 2 px
@@ -713,9 +730,10 @@ def playing_page(root, g=SET0):
             n[1][1] += lift
     # Classic's page reaches past the dots, down to its art's reflection, so a swipe takes it along
     slide_h = max(NP_SLIDE_H + lift, art_y + art + g.np_ipod * NP_REFLECT)
-    # Fork-only: Minimal's dots always under the bar, between the times, as Centred Now Playing's; the
-    # column reaches down to them (the slider, over it, still takes its touches). Classic keeps its own.
-    dots_y = NP_DOTS_Y + lift if g.np_ipod else NP_DOTS_UNDER - NP_TOP
+    # Fork-only: the dots always at the foot, Minimal's under the bar, between the times, as Centred Now
+    # Playing's, Classic's under its bar's reflection (the user's); the column reaches down to them (the
+    # slider, over it, still takes its touches).
+    dots_y = (NP_IPOD_DOTS if g.np_ipod else NP_DOTS_UNDER) - (NP_TOP - lift)
     named['slide_view_view'][1] = [0, NP_TOP - lift, 375, max(dots_y + 10, slide_h)]
     named['slide_view'][1] = [0, 0, 375, slide_h]
     dots = named['slide_indicator1']
@@ -765,7 +783,7 @@ def playing_page(root, g=SET0):
         root[3].append(named['img_more'])
         # Spotify's and Internet Radio's pages take these places (navigation.c stream_ipod), in the window
         dy = NP_TOP - lift
-        check([NP_MARGIN, dy + art_y, art, text_x, dy + title[1][1], fav_x, dy + icons_y, x, NP_IPOD_TIME_Y + (NP_IPOD_TIME_H - inc('NP_BAR_IPOD') + 1) // 2,
+        check([NP_MARGIN, dy + art_y, art, text_x, dy + title[1][1], named['img_fav'][1][0], dy + icons_y, x, NP_IPOD_TIME_Y + (NP_IPOD_TIME_H - inc('NP_BAR_IPOD') + 1) // 2,
                *(n[1][1] - title[1][1] for n in (artist, album, pos))] ==
               [inc('SPOT_ART_X'), *(inc('NP_IPOD_' + k) for k in 'ART_Y ART TEXT_X TEXT_Y FAV_X FAV_Y BAR_X BAR_Y'.split()), 34, 62, 90],
               "NP_IPOD_* != Classic's Now Playing")
@@ -1126,6 +1144,13 @@ def quiet_icon(name, data):
                       '-channel', 'RGB', '-fill', '#aaaaaa' if name == 'play_moredown.png' else '#eeeeee',
                       '-colorize', '100', '+channel', '-gravity', 'center', '-background', 'none',
                       '-extent', '28x28', *PNG_OUT, data=data)
+
+
+def red_glyph(data):
+    """Fork-only: a white glyph in the red the accent hook maps (play_fav's), its alpha kept: Now Playing's
+    AirPlay button while a speaker plays."""
+    return imagemagick('png:-', '-channel', 'RGB', '-fill', '#FF0B00', '-colorize', '100', '+channel',
+                       *PNG_OUT, data=data)
 
 
 def branch(op, at, target):

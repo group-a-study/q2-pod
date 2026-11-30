@@ -11,6 +11,7 @@ from conftest import Files
 from test_addon import Page as AppPage  # a card app's page on its world
 from test_nav_library_pages import Config
 from test_navigation import A_KEY, A_MAC, B_MAC, bt_device
+from test_nav_loop import toasts
 from test_onlinematch import More, Queue, records  # noqa: F401  Now Playing's ⋯ page, the play queue and its songs
 
 TAP, TRACK = b'/tmp/q2cast', '/tmp/q2cast.track'
@@ -404,3 +405,58 @@ def test_the_row_opens_the_app_s_page_over_another_app_s(fw):
     assert page.ap.a[page.pg.a].id == b'foo' and press(fw) == 0
     assert shut == [page.page] and page.pg.page and not page.toasts
     assert page.ap.a[page.pg.a].id == b'airplay' and page.top.op == b'menu'
+
+
+# Fork-only, the user's must-have: Now Playing's AirPlay button, left of the play order.
+
+
+def np_row(fw, mode, fav):
+    """An iPod Now Playing window with its play order and heart boxes, as tools/ipod.py lays them out."""
+    from test_nav_playing import Ui
+    ui = Ui(fw)
+    win = ui.widget(ui.wm, 'playing_page', 0, 0, 375, 290)
+    album = ui.widget(win, 'view_album', 0, 10, 375, 230)
+    ui.widget(album, 'img_playmode', *mode)
+    ui.widget(album, 'img_fav', *fav)
+    return ui, win, album
+
+
+@pytest.mark.parametrize('mode, fav, x', [
+    ((244, 133, 50, 50), (300, 133, 50, 50), 188),  # Minimal's: 50 px frames, 6 px apart
+    ((258, 147, 44, 50), (307, 147, 42, 50), 209),  # Classic's: order 44 wide, the heart 5 px on (patch/offsets.inc)
+])
+def test_now_playing_s_button_sits_left_of_the_play_order_as_far_as_the_heart_is_right(fw, mode, fav, x):
+    ui, win, album = np_row(fw, mode, fav)
+    fw.fn('airplay_button', None, C.c_void_p)(win)
+    button = ui.kids[album][-1]
+    assert ui.box(button) == (x, mode[1], mode[2], mode[3]) and ui.prop(button, b'image') == b'airplay'
+    assert ui.names[button] == 'img_airplay'
+    assert ui.prop(button, b'clickable') == b'true'
+    assert [h[0] for h in ui.handlers] == [button, win]  # its click, and the window's end forgetting it
+
+
+def test_the_button_lights_while_a_speaker_plays_and_dims_while_it_connects(fw):
+    ui, win, album = np_row(fw, (244, 133, 50, 50), (300, 133, 50, 50))
+    opacity = {}
+    fw.mock('widget_set_opacity', lambda w, v, *_: opacity.__setitem__(w, v))
+    tap = Tap(fw)
+    fw.fn('airplay_button', None, C.c_void_p)(win)
+    button = ui.kids[album][-1]
+    seen = [(ui.prop(button, b'image'), opacity[button])]
+    for state in (CAST_CONNECTING, CAST_ON, CAST_OFF):
+        tap.app(state=state, spk=20)
+        tap.poll()
+        seen.append((ui.prop(button, b'image'), opacity[button]))
+    assert seen == [(b'airplay', 255), (b'airplay_on', 128), (b'airplay_on', 255), (b'airplay', 255)]
+    end = next(fn for w, _, fn, _ in ui.handlers if w == win)
+    C.CFUNCTYPE(C.c_int, C.c_void_p, C.c_void_p)(end)(win, None)  # the page closed
+    tap.app(state=CAST_ON)
+    tap.poll()  # nothing drawn into the closed page's button
+    assert ui.prop(button, b'image') == b'airplay'
+
+
+def test_the_button_says_where_to_install_the_app_when_it_isn_t_on_the_card(fw):
+    seen = toasts(fw)
+    fw.mock('fw_access', lambda path, *_: -1)
+    assert press(fw) == 0
+    assert seen == ['Install AirPlay in Library → App Store'.encode()]

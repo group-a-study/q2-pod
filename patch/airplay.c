@@ -1,13 +1,15 @@
 /* AirPlay (docs/internals.md#airplay-sender): what the Q2 plays, sent to AirPlay speakers (Sonos,
  * HomePod, Apple TV…) by the q2-airplay card app, a hidden one (addon.c), whose page lists the
- * speakers. Now Playing's ⋯ page's AirPlay row opens that page. The app makes CAST_FILE (peq.h);
+ * speakers. Now Playing's AirPlay button and its ⋯ page's AirPlay row open that page. The app makes
+ * CAST_FILE (peq.h);
  * demo maps it to tell the app what plays (the player's state, the volume and, in CAST_TRACK, the
  * song's tags) and keeps the PEQ filter, which feeds the app from hciplayer, in the chain. While a
  * speaker plays the volume is the speaker's (the app's spk), never the earphones', whose level
  * comes back from RAM when it stops; the lyrics follow the speaker, which plays the song the app's
  * delay behind the Q2.
  *
- * Ported from group-a-study's fork (8f2aedf0, 4cc10246) without its Now Playing button. */
+ * Ported from group-a-study's fork (8f2aedf0, 4cc10246); its Now Playing button is fork-only, the
+ * user's must-have (upstream left it out). */
 #include "offsets.inc"
 #include "peq.h"
 #include "playback.h"
@@ -32,6 +34,9 @@ static struct {
     /* asked: the app opened by the ⋯ row, or running when demo started (its loop's pid file, looked
      * at once): only then is the file looked for, so no one else pays for AirPlay */
     int asked, checked;
+    int state;        /* the app's, CAST_*, as the last pass saw it */
+    widget_t *button; /* Now Playing's (fork-only), while its page is open */
+    int shown;        /* the button's state as drawn: CAST_*, -1 none yet */
 } air __attribute__((section(".scratch")));
 
 static cast_tap *air_map(void) {
@@ -155,6 +160,14 @@ static void air_track(cast_tap *t) {
     if (blob_io(CAST_TRACK, CAST_TRACK ".tmp", buf, n, 1)) air.song = h, ++t->track;
 }
 
+/* Now Playing's button as the app's state stands: lit while a speaker plays, dim as it connects. */
+static void air_draw(void) {
+    if (!air.button || air.state == air.shown) return;
+    air.shown = air.state;
+    image_base_set_image(air.button, air.state == CAST_OFF ? "airplay" : "airplay_on");
+    widget_set_opacity(air.button, air.state == CAST_CONNECTING ? 128 : 255);
+}
+
 /* Every UI pass (ringnav_sleep). */
 void airplay_poll(void) {
     cast_tap *t = air_map();
@@ -176,6 +189,8 @@ void airplay_poll(void) {
              t->spk_seq != air.spk_seq) /* the app reconnected: the speaker's again */
         air_dialog(g_volume = (unsigned char)air_speaker(t));
     if ((s != CAST_OFF) != air.picked) air_required(s != CAST_OFF);
+    air.state = s;
+    air_draw();
 }
 
 /* The lyrics' place (lyrics.c lyrics_now) while a speaker plays: the speaker's, from the app; the
@@ -194,10 +209,39 @@ int airplay_lyrics(int *ms) {
     return *ms = pos > 0 ? pos : 0, 1;
 }
 
-/* The app's page, from its hidden slot, once Smart Wi-Fi's link is up. */
+/* The app's page, from its hidden slot, once Smart Wi-Fi's link is up; Now Playing's button, which
+ * is always there, says where to install it when it isn't on the card. */
 static int air_open(void *ctx, event_t *event) {
-    if (!smart_hold(air_open, ctx, 0)) air.asked = 1, addon_open_id(AIR_ID);
+    if (access("/mnt/mmc/." AIR_ID "/q2-" AIR_ID, 0))
+        toast("Install AirPlay in Library → App Store");
+    else if (!smart_hold(air_open, ctx, 0))
+        air.asked = 1, addon_open_id(AIR_ID);
     return 0;
+}
+
+static int air_gone(void *win, event_t *event) {
+    air.button = 0;
+    return 0;
+}
+
+/* Fork-only, the user's must-have: iPod Now Playing's (ringnav_playing) AirPlay button, left of the
+ * play order in its row and size, as far from it as the heart's frame is on its right (Minimal's 6
+ * px, Classic's own: tools/ipod.py, patch/offsets.inc NP_IPOD_MODE_X). */
+void airplay_button(widget_t *win) {
+    widget_t *mode = widget_lookup(win, "img_playmode", 1), *fav = widget_lookup(win, "img_fav", 1);
+    if (!mode) return;
+    int gap = fav && I(fav, W_X) > I(mode, W_X) ? I(fav, W_X) - I(mode, W_X) - I(mode, W_W) : 6;
+    widget_t *b = image_create(P(mode, W_PARENT), I(mode, W_X) - I(mode, W_W) - gap, I(mode, W_Y),
+                               I(mode, W_W), I(mode, W_H));
+    if (!b) return;
+    widget_set_name(b, "img_airplay");
+    image_set_draw_type(b, IMAGE_DRAW_CENTER);
+    widget_set_prop_str(b, "clickable", "true");
+    widget_on(b, EVT_CLICK, air_open, 0);
+    widget_on(win, EVT_DESTROY, air_gone, win);
+    air.button = b;
+    air.shown = -1;
+    air_draw();
 }
 
 /* Now Playing's ⋯ page (onlinematch.c ringnav_playermore): an AirPlay row, first, while the app is
