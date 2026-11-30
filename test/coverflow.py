@@ -1469,10 +1469,11 @@ static void flip_frames(void) {
 
 /* The landing's path: the panel's back (180 degrees) at the panel's place, on the flip's own way
    round to Now Playing's keystone at the art's place; the left edge the nearer all the way; the
-   travel done by 55% of the time, the size and turn eased over all of it. */
+   travel done by 55% of the time, the size and turn eased over all of it. Fork-only: the user's art
+   stands upright (NP_ART_FAR 256), so its keystone is a square and the turn ends facing, at 360. */
 static void land_geometry(void) {
     const int from[4] = { 40, 9, 294, 285 }, to[3] = { 16, 22, 178 };
-    const double lean = asin(700 * (1 - 224 / 256.0) / (1 + 224 / 256.0) / 89) * 180 / M_PI, i = 178 * (256 - 224) / 512.0;
+    const double f = NP_ART_FAR / 256.0, lean = asin(700 * (1 - f) / (1 + f) / 89) * 180 / M_PI, i = 178 * (256 - NP_ART_FAR) / 512.0;
     const double ks[8] = { 16, 22, 194, 22 + i, 194, 200 - i, 16, 200 };
     float q[8], deg, was = 0, cx_was = 1e9f;
     assert(land_ease(0) == 0 && land_ease(1) == 1 && land_ease(.5f) == .875f && land_ease(-1) == 0 && land_ease(2) == 1);
@@ -1712,7 +1713,7 @@ static void classic_light_shelf(void) {
     memcpy(g, f, sizeof g), coverflow_render(g, PITCH, 0, ring); /* f's guard pixels */
 #define G(x, y) g[(y) * PITCH + (x)]
     assert(G(21, 31) == colours[3] && G(21, 30 + 176) == colours[3] && G(19, 120) != colours[3]);
-    assert(G(196, 120) == colours[3] && G(196, 30 + 8) != colours[3]); /* the far edge shorter: SLANT_FAR */
+    assert(G(196, 120) == colours[3] && G(196, 30 + 8) == colours[3]); /* fork-only: the far edge as tall, upright (NP_ART_FAR) */
     cf_back_test(1, 550, 20, 30);
     memcpy(g, f, sizeof g), coverflow_render(g, PITCH, 0, ring); /* f's guard pixels */
     assert(memcmp(f, g, sizeof f));
@@ -8395,10 +8396,10 @@ int main(void) {
            line[3] == 0xff726a5au && line[4] == 0xff143c8cu);
     unsigned flat[3] = { 0xff123456u, 0xff123456u, 0xff123456u };
     home_sharpen(flat, 3, 1); assert(flat[0] == 0xff123456u && flat[1] == 0xff123456u && flat[2] == 0xff123456u);
-    /* Classic's slanted art (slant_render), a cover blue over red on white paper: the near edge the
-       side high, unflipped; the far edge SLANT_FAR/256 of it, centred, its top row by coverage; under
-       the near edge the mirror, red at about SLANT_REFLECT_A/256, fading to the paper by
-       SLANT_REFLECT_PCT of the height. */
+    /* Classic's art (slant_render), a cover blue over red on white paper: the near edge the side high,
+       unflipped; fork-only, the user's: the far edge as tall (NP_ART_FAR 256), the cover upright, its
+       reflection the same under either edge; under the near edge the mirror, red at about
+       SLANT_REFLECT_A/256, fading to the paper by SLANT_REFLECT_PCT of the height. */
     extern void slant_render(unsigned *, int, int, int, const unsigned *, int, unsigned);
     {
         enum { S = 40, R = 50, T = 2 * S };
@@ -8407,8 +8408,8 @@ int main(void) {
         slant_render(fr, S, S, R, tex, T, 255);
 #define CH(p, s) ((p) >> (s) & 255)
         assert(CH(fr[0], 16) == 255 && CH(fr[0], 0) < 16 && CH(fr[39 * S], 0) == 255 && CH(fr[39 * S], 16) < 16);
-        assert(fr[S - 1] == 0xffffffffu && CH(fr[2 * S + S - 1], 0) > 100 && CH(fr[2 * S + S - 1], 0) < 140 &&
-               fr[3 * S + S - 1] == 0xffff0000u && fr[30 * S + S - 1] == 0xff0000ffu);
+        assert(CH(fr[S - 1], 16) == 255 && CH(fr[S - 1], 0) < 16 && CH(fr[39 * S + S - 1], 0) == 255 &&
+               fr[3 * S + S - 1] == 0xffff0000u && fr[30 * S + S - 1] == 0xff0000ffu && fr[40 * S + S - 1] == fr[40 * S]);
         assert(CH(fr[40 * S], 8) > 170 && CH(fr[40 * S], 8) < 182 && CH(fr[44 * S], 8) > CH(fr[40 * S], 8) &&
                fr[49 * S] == 0xffffffffu);
 #undef CH

@@ -4633,8 +4633,9 @@ HOT unsigned bilerp(const unsigned *tex, int t, float u, float v) {
 }
 
 /* Classic's Now Playing art (docs/internals.md#slanted-art), an iPod classic's: the cover turned in
- * perspective, its near (left) edge the art's side high, its far edge SLANT_FAR/256 of that,
- * centred; under it the reflection, each column mirrored about its own bottom edge, from
+ * perspective, its near (left) edge the art's side high, its far edge NP_ART_FAR/256 of that,
+ * centred (fork-only: the user's NP_ART_FAR, 256, stands it upright; upstream's SLANT_FAR turns
+ * it); under it the reflection, each column mirrored about its own bottom edge, from
  * SLANT_REFLECT_A/256 fading to the paper over SLANT_REFLECT_PCT of the column's height. Into d
  * (pitch pixels a row), side wide and rows high, from tex, the cover box filtered to t x t, twice
  * the art: each pixel is two half columns of two bilinear taps, the slanted edges by coverage.
@@ -4642,13 +4643,14 @@ HOT unsigned bilerp(const unsigned *tex, int t, float u, float v) {
 void slant_render(unsigned *d, int pitch, int side, int rows, const unsigned *tex, int t,
                   unsigned paper) {
     unsigned bg = 0xff000000u | paper * 0x010101u;
-    float near = (float)side, far = side * SLANT_FAR / 256.f;
+    float near = (float)side, far = side * NP_ART_FAR / 256.f;
     for (int x = 0; x < side; ++x)
         for (int half = 0; half < 2; ++half) {
             /* u: the texture is linear in depth, so in 1 / h */
             float c = x + .25f + .5f * half, h = near - (near - far) * c / near,
                   top = (near - h) / 2, bot = top + h, fade = h * SLANT_REFLECT_PCT / 100,
-                  u = t * (near - h) * far / (h * (near - far)), k = t / h;
+                  u = far < near ? t * (near - h) * far / (h * (near - far)) : t * c / near,
+                  k = t / h; /* far as near: the cover upright, u along it */
             for (int y = 0; y < rows; ++y) {
                 /* the pixel's shares of the cover, the reflection and the paper, of 256 */
                 unsigned cover = bg, mirror = bg, w[4] = { 0, 0, 256, 0 };

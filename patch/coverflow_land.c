@@ -4,11 +4,18 @@
 #include "coverflow.h"
 
 /* LAND_LEAN is the turn at which the flip's own projection gives slant_render's far edge,
- * asin(FLIP_EYE (1 - f) / (1 + f) / (NP_IPOD_ART / 2)) degrees, f = SLANT_FAR / 256; it and its
- * sine and cosine are constants, as the payload has sinf and cosf but no asin. */
+ * asin(FLIP_EYE (1 - f) / (1 + f) / (NP_IPOD_ART / 2)) degrees, f = NP_ART_FAR / 256; it and its
+ * sine and cosine are constants, as the payload has sinf and cosf but no asin. Fork-only: the
+ * user's upright art (NP_ART_FAR 256) lands facing, no lean; SLANT_FAR's would be 31.624. */
+#if NP_ART_FAR == 256
+#define LAND_LEAN 0.f
+#define LAND_LEAN_SIN 0.f
+#define LAND_LEAN_COS 1.f
+#else
 #define LAND_LEAN 31.624f
 #define LAND_LEAN_SIN .52434457f
 #define LAND_LEAN_COS .85150618f
+#endif
 
 /* Cubic ease-out, x clamped to 0 to 1. */
 float land_ease(float x) {
@@ -34,7 +41,7 @@ static void land_face(float cx, float cy, float w, float h, float sn, float cs, 
 void land_quad(const int from[4], const int to[3], int ms, int len, int travel, float q[8],
                float *deg) {
     float x = (float)ms / len, m = land_ease(x * 100 / travel), u = land_ease(x), s = to[2],
-          i = s * (256 - SLANT_FAR) / 512, end[8], d = 180 + (180 - LAND_LEAN) * u;
+          i = s * (256 - NP_ART_FAR) / 512, end[8], d = 180 + (180 - LAND_LEAN) * u;
     float ax = to[0] + s / 2, ay = to[1] + s / 2, px = from[0] + from[2] / 2.f,
           py = from[1] + from[3] / 2.f, rad = d * 3.14159265f / 180;
     const float ks[8] = { to[0],     to[1],         to[0] + s, to[1] + i,
@@ -525,7 +532,7 @@ int back_pose(shelf_t *f, int t, pose_t *p, const unsigned *tex) {
         return 0;
     }
     if (e >= 1) return 0;
-    int side = NP_IPOD_ART * 256, in = side * (256 - SLANT_FAR) / 512, rest = ART_SIZE * 256;
+    int side = NP_IPOD_ART * 256, in = side * (256 - NP_ART_FAR) / 512, rest = ART_SIZE * 256;
     float u = 1 - e;
     int x0 = bk.x / 16 - 16 * CF_CX, x1 = (bk.x + side) / 16 - 16 * CF_CX;
     int xl = (int)((float)(-8 * ART_SIZE) * e + (float)x0 * u);

@@ -4234,3 +4234,35 @@ def test_transpose_turns_rows_to_columns(fw, n):
     t = (C.c_uint * (n * n))(*range(n * n))
     fw.fn('cf_transpose', None, C.c_void_p, C.c_int)(t, n)
     assert list(t) == [x * n + y for y in range(n) for x in range(n)]
+
+
+# Fork-only, the user's: Classic's Now Playing art upright (slant_render's far edge NP_ART_FAR/256, as tall as the near),
+# a cover red over blue on white paper: every column the cover's whole height, red at the top and blue at its foot, then
+# the mirror, blue first, fading to the paper. Upstream's SLANT_FAR turns it.
+def test_classic_art_stands_upright_over_its_reflection(fw):
+    render = fw.fn('slant_render', None, C.c_void_p, C.c_int, C.c_int, C.c_int, C.c_void_p, C.c_int, C.c_uint)
+    side, rows, t = 40, 50, 80
+    tex = (C.c_uint * (t * t))(*([0xff0000ff] * (t * t // 2) + [0xffff0000] * (t * t // 2)))  # RGBA bytes: red, then blue
+    up = (C.c_uint * (side * rows))()
+    render(up, side, side, rows, tex, t, 255)
+    assert O['NP_ART_FAR'] == 256
+    red, blue = (lambda p: p & 255 > 200 and p >> 16 & 255 < 40), (lambda p: p >> 16 & 255 > 200 and p & 255 < 40)
+    for x in (0, side // 2, side - 1):
+        assert red(up[x]) and blue(up[(side - 1) * side + x]), x  # top and foot of every column
+        assert blue(up[side * side + x]) or (up[side * side + x] >> 16 & 255) > (up[side * side + x] & 255), x  # the mirror
+        assert up[side * side + x] == up[side * side], x  # the same under the far edge as the near
+    assert up[(rows - 1) * side] == 0xffffffff  # faded to the paper
+
+
+# Fork-only: Cover Flow's flip lands its panel on the upright art, facing (360 degrees), its corners the art's square, and
+# reaches that turn without overshooting it.
+def test_the_landing_ends_facing_on_the_upright_art(fw):
+    quad = fw.fn('land_quad', None, C.POINTER(C.c_int), C.POINTER(C.c_int), C.c_int, C.c_int, C.c_int, C.POINTER(C.c_float), C.POINTER(C.c_float))
+    src, dst = (C.c_int * 4)(40, 9, 294, 285), (C.c_int * 3)(16, 22, 178)
+    q, deg, was = (C.c_float * 8)(), C.c_float(), 0
+    for ms in range(0, 401, 10):
+        quad(src, dst, ms, 400, 55, q, C.byref(deg))
+        assert 180 <= deg.value <= 360 and deg.value >= was, ms
+        was = deg.value
+    assert abs(deg.value - 360) < 1e-3
+    assert [round(v, 2) for v in q] == [16, 22, 194, 22, 194, 200, 16, 200]
