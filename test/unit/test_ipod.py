@@ -454,7 +454,8 @@ def test_playing_page_classic_ipod():
     assert n['slide_view'][1][3] == cover[1] + cover[3] <= view[3]
     for k in ('label_lyricmsg', 'view_lrc'):
         assert n[k][1][1] == b[k][1][1] + lift, k
-    assert n['slide_indicator1'][1][1] == ipod.NP_DOTS_Y + lift  # Classic's own (fork-only: Minimal's sit under the bar)
+    # fork-only, the user's: Classic's dots at the foot, under the bar's reflection, as Minimal's sit under its bar
+    assert view[1] + n['slide_indicator1'][1][1] == ipod.NP_IPOD_DOTS
     # the info page's rows, from the top row's end (the page's lift) to the dots, clear of the glass: each of stock's
     # labels the name, left, and a <name>_value beside it, right-aligned and ellipsized, its right edge mirroring x
     info, row = n['view_info'][3], ipod.NP_DOTS_Y // 2
